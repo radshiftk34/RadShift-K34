@@ -158,8 +158,8 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
   }
 
   const dynamicRows: DisplayRow[] = useMemo(() => {
-    if ((year === 2026 || year === 2027) && masterMonth) {
-      // 2026 / 2027: Use official 84-day circular queue rows from Excel
+    if (year === 2026 && masterMonth) {
+      // 2026: Use official 84-day circular queue rows from Excel
       return masterMonth.members.map((mem, memIdx) => {
         let u: '3호기' | '4호기' | '지원' = mem.unit === '3' ? '3호기' : '4호기';
         if (mem.unit === '지원' || mem.name.includes('지원')) {
@@ -227,31 +227,30 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
       });
     }
 
-    // 2026: 9-person standard structure grouped by unit
-    const rows: DisplayRow[] = [];
-    const members2026 = [
-      { slotNo: 3, name: '박경욱', unit: '3호기' as const },
-      { slotNo: 4, name: '임원택', unit: '3호기' as const },
-      { slotNo: 5, name: '나상흠', unit: '3호기' as const },
-      { slotNo: 6, name: '권재호', unit: '3호기' as const },
-      { slotNo: 7, name: '이근현', unit: '4호기' as const },
-      { slotNo: 8, name: '신욱제', unit: '4호기' as const },
-      { slotNo: 1, name: '최창호', unit: '4호기' as const },
-      { slotNo: 2, name: '손정기', unit: '4호기' as const },
-      { slotNo: 9, name: '송명관', unit: '4호기' as const, label: '4호기' },
-    ];
+    // 2027 (정상 9인 모드: 최창호 후임 정영철 투입, 결원/8+1 없이 연속 순환)
+    const slotsOrder = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const firstDay = monthDays[0];
+    const firstDayShifts = firstDay?.shifts || [];
 
-    for (const m of members2026) {
+    return slotsOrder.map((sNo) => {
+      const firstShift = firstDayShifts.find((s) => s.slotNo === sNo);
+      const memberName =
+        firstShift?.memberName ||
+        (sNo === 1 ? '정영철' : sNo === 5 ? '박상현' : sNo === 9 ? '송명관' : `HP-0${sNo}`);
+
+      // 슬롯 소속 호기 결정: 1~4번 슬롯 3호기, 5~9번 슬롯 4호기
+      const u: '3호기' | '4호기' = sNo <= 4 ? '3호기' : '4호기';
+
       const shifts = monthDays.map((d) => {
-        const s = d.shifts.find((shift) => shift.slotNo === m.slotNo);
-        const cellKey = `${d.dateStr}_${m.slotNo}`;
+        const s = d.shifts.find((shift) => shift.slotNo === sNo);
+        const cellKey = `${d.dateStr}_${sNo}`;
         const activeCode = overrides[cellKey] || s?.shiftCode || 'X';
         const isOverridden = Boolean(overrides[cellKey]);
         return {
           dateStr: d.dateStr,
           code: activeCode,
           isOverridden,
-          slotNo: m.slotNo,
+          slotNo: sNo,
         };
       });
 
@@ -262,21 +261,19 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
         else if (['N', '3N'].includes(s.code)) nCount++;
       }
 
-      rows.push({
-        id: `slot_${m.slotNo}`,
-        unit: m.unit,
-        unitLabel: m.label || m.unit,
-        name: m.name,
-        slotNo: m.slotNo,
+      return {
+        id: `slot_${sNo}_${memberName}`,
+        unit: u,
+        unitLabel: u,
+        name: memberName,
+        slotNo: sNo,
         shifts,
         dCount,
         aCount,
         nCount,
         totalWork: dCount + aCount + nCount,
-      });
-    }
-
-    return rows;
+      };
+    });
   }, [year, masterMonth, monthDays, overrides, monthStr]);
 
   // Filtered rows

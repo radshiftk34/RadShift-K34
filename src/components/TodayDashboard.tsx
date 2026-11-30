@@ -331,8 +331,8 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
               )}
             </div>
 
-            {/* Bang-an-bu Day Support Banner */}
-            {(today?.supportShift || todayBangan) && (
+            {/* Bang-an-bu Day Support Banner (8+1 모드 지원 시에만 표출) */}
+            {today?.supportShift && (
               <div className="mt-2 p-3 rounded-xl bg-purple-50/90 border border-purple-200 flex items-center justify-between text-xs">
                 <div className="flex items-center space-x-2.5">
                   <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-purple-700 to-brand-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm">
@@ -484,8 +484,8 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
                   )}
                 </div>
 
-                {/* Bang-an-bu Day Support Tomorrow */}
-                {(tomorrow.supportShift || tomorrowBangan) && (
+                {/* Bang-an-bu Day Support Tomorrow (8+1 모드 지원 시에만 표출) */}
+                {tomorrow.supportShift && (
                   <div className="mt-2 p-3 rounded-xl bg-purple-50/90 border border-purple-200 flex items-center justify-between text-xs">
                     <div className="flex items-center space-x-2.5">
                       <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-slate-700 to-purple-700 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm">

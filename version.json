@@ -1,12 +1,26 @@
 {
-  "version": "1.5.14",
-  "releaseDate": "2026-11-26",
-  "buildNumber": 26,
+  "version": "1.5.15",
+  "releaseDate": "2026-11-30",
+  "buildNumber": 27,
   "appName": "RadShift_K34",
   "serviceName": "한수원 HP 교대근무 관리(고리3,4호기)",
   "repository": "https://github.com/radshiftk34/RadShift-K34",
   "gitCommit": "HEAD",
   "updates": [
+    {
+      "version": "1.5.15",
+      "date": "2026-11-30",
+      "build": 27,
+      "title": "최창호 후임 '정영철' 즉시 투입 기준 정상 9인 상시 교대체제 전환 및 공유 DB 영구 저장",
+      "notes": [
+        "결정론적 교대엔진(shiftEngine) NORMAL_9 기본 모드 구현: 2027년 1월 1일부로 최창호 후임 정영철 님 슬롯 즉시 투입, 결원 없이 2026년에 이어 2027년 365일 내내 무결점 21일 블록 통상Day 로테이션 및 84일 호기순환 연속 유지",
+        "기존 8+1 기능(방안부 일근 지원표, 8+1 시나리오 시뮬레이터, 관리자 8+1 설정 탭 등)은 하위 호환성을 위해 100% 완전 보존",
+        "월간 근무표(MonthlyMatrix) 2027년 기본 뷰를 정영철 님 투입 기준 정상 9인 렌더링으로 일원화",
+        "상단 헤더(Header) 및 연간 근무표의 2027년 상태 배지를 '2027 정상 9인'으로 일괄 갱신",
+        "오늘/익일 대시보드(TodayDashboard)에서 실제 지원조 투입 시에만 방안부 배너가 표출되도록 조건 보완",
+        "Supabase 공유 DB(rotation_slots 테이블)에 정영철 님의 2027-01-01~계속 재직 근무 이력 영구 저장 및 감사 로그 기록 완료"
+      ]
+    },
     {
       "version": "1.5.14",
       "date": "2026-11-26",

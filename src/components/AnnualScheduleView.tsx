@@ -145,7 +145,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                2027년 (8+1 지원)
+                2027년 (정상 9인)
               </button>
             </div>
 

@@ -54,8 +54,14 @@ export class ShiftEngine {
 
   /**
    * Generates continuous schedule from anchor date up to the given end date.
+   * mode: 'NORMAL_9' (default: 2027 Choi Chang-ho replaced by Jeong Yeong-cheol, 9-person system continuous)
+   *       'EIGHT_PLUS_DAYTIME' (legacy 8+1 scenario: vacancy, Shin Uk-je temp cover, Bang-an-bu support)
    */
-  public generateSchedule(startDateStr: string, endDateStr: string): DaySchedule[] {
+  public generateSchedule(
+    startDateStr: string,
+    endDateStr: string,
+    mode: 'NORMAL_9' | 'EIGHT_PLUS_DAYTIME' = 'NORMAL_9'
+  ): DaySchedule[] {
     const totalDays = getDaysBetween(this.anchorDateStr, endDateStr) + 1;
     const startDayIndex = getDaysBetween(this.anchorDateStr, startDateStr);
 
@@ -94,71 +100,86 @@ export class ShiftEngine {
       // -----------------------------------------------------------------------
       // 1. Check Date Milestones (2027 scenarios)
       // -----------------------------------------------------------------------
-      if (dateStr === '2027-01-01') {
-        // Slot 5 rename
-        const s5 = members.find((m) => m.slotNo === 5);
-        if (s5) s5.name = '박상현';
+      if (mode === 'EIGHT_PLUS_DAYTIME') {
+        if (dateStr === '2027-01-01') {
+          // Slot 5 rename (나상흠 -> 박상현)
+          const s5 = members.find((m) => m.slotNo === 5);
+          if (s5) s5.name = '박상현';
 
-        // Slot 1 vacancy -> 8 person mode
-        is8PersonMode = true;
-        // Slot 8 신욱제 temp covers Slot 1
-        tempCoverSlotNo = 8;
-        const s8 = members.find((m) => m.slotNo === 8)!;
-        const s1 = members.find((m) => m.slotNo === 1)!;
-        s8.unit = '3U';
-        // Set phase to Slot 1's expected phase (1/1 phase is 4)
-        s8.phase = 4;
-        s1.name = '최창호(결원)';
-        s1.unit = '3U';
-      }
+          // Slot 1 vacancy -> 8 person mode
+          is8PersonMode = true;
+          // Slot 8 신욱제 temp covers Slot 1
+          tempCoverSlotNo = 8;
+          const s8 = members.find((m) => m.slotNo === 8)!;
+          const s1 = members.find((m) => m.slotNo === 1)!;
+          s8.unit = '3U';
+          // Set phase to Slot 1's expected phase (1/1 phase is 4)
+          s8.phase = 4;
+          s1.name = '최창호(결원)';
+          s1.unit = '3U';
+        }
 
-      if (dateStr === '2027-01-04') {
-        // Bang-an-bu support starts
-        isSupportActive = true;
-      }
+        if (dateStr === '2027-01-04') {
+          // Bang-an-bu support starts
+          isSupportActive = true;
+        }
 
-      if (dateStr === '2027-02-01') {
-        // 84-day unit swap during 8-person mode:
-        // Slot 9 송명관 (4->3) and Slot 4 임원택 (3->4) swap units and phases
-        const s9 = members.find((m) => m.slotNo === 9)!;
-        const s4 = members.find((m) => m.slotNo === 4)!;
-        s9.unit = '3U';
-        s4.unit = '4U';
-        const tempPhase = s9.phase;
-        s9.phase = s4.phase;
-        s4.phase = tempPhase;
-      }
+        if (dateStr === '2027-02-01') {
+          // 84-day unit swap during 8-person mode:
+          // Slot 9 송명관 (4->3) and Slot 4 임원택 (3->4) swap units and phases
+          const s9 = members.find((m) => m.slotNo === 9)!;
+          const s4 = members.find((m) => m.slotNo === 4)!;
+          s9.unit = '3U';
+          s4.unit = '4U';
+          const tempPhase = s9.phase;
+          s9.phase = s4.phase;
+          s4.phase = tempPhase;
+        }
 
-      if (dateStr === '2027-03-08') {
-        // 2027-03-08: Restoration of 9-person system
-        isSupportActive = false;
-        is8PersonMode = false;
-        restoreActive = true;
-        restoreFloatRemainingDays = 14; // 3/8 ~ 3/21 (14 days)
+        if (dateStr === '2027-03-08') {
+          // 2027-03-08: Restoration of 9-person system
+          isSupportActive = false;
+          is8PersonMode = false;
+          restoreActive = true;
+          restoreFloatRemainingDays = 14; // 3/8 ~ 3/21 (14 days)
 
-        // Slot 1 restored with new member 이재겸 (Unit 3, 3/8 phase 10)
-        const s1 = members.find((m) => m.slotNo === 1)!;
-        s1.name = '이재겸';
-        s1.unit = '3U';
-        s1.phase = 10;
+          // Slot 1 restored with new member 이재겸 (Unit 3, 3/8 phase 10)
+          const s1 = members.find((m) => m.slotNo === 1)!;
+          s1.name = '이재겸';
+          s1.unit = '3U';
+          s1.phase = 10;
 
-        // Slot 8 신욱제 returns to Slot 8 Float Day
-        const s8 = members.find((m) => m.slotNo === 8)!;
-        s8.unit = 'FLOAT';
-        tempCoverSlotNo = null;
-      }
+          // Slot 8 신욱제 returns to Slot 8 Float Day
+          const s8 = members.find((m) => m.slotNo === 8)!;
+          s8.unit = 'FLOAT';
+          tempCoverSlotNo = null;
+        }
 
-      if (dateStr === '2027-03-22') {
-        // Regular 21-day rotation resumes with Slot 9 송명관
-        restoreActive = false;
-        const s8 = members.find((m) => m.slotNo === 8)!;
-        const s9 = members.find((m) => m.slotNo === 9)!;
-        // Shin Uk-je inherits Song Myeong-gwan's unit and phase
-        s8.unit = s9.unit;
-        s8.phase = s9.phase;
-        s9.unit = 'FLOAT';
-        floatOrderIdx = 0; // Slot 9
-        floatBlockDay = 0;
+        if (dateStr === '2027-03-22') {
+          // Regular 21-day rotation resumes with Slot 9 송명관
+          restoreActive = false;
+          const s8 = members.find((m) => m.slotNo === 8)!;
+          const s9 = members.find((m) => m.slotNo === 9)!;
+          // Shin Uk-je inherits Song Myeong-gwan's unit and phase
+          s8.unit = s9.unit;
+          s8.phase = s9.phase;
+          s9.unit = 'FLOAT';
+          floatOrderIdx = 0; // Slot 9
+          floatBlockDay = 0;
+        }
+      } else {
+        // =====================================================================
+        // NORMAL_9 Mode: 2027 상시 9인 교대체제 유지 (정영철 즉시 투입, 결원 없음)
+        // =====================================================================
+        if (dateStr === '2027-01-01') {
+          // Slot 5 나상흠 정년퇴직 -> 박상현 임금피크 신규 투입
+          const s5 = members.find((m) => m.slotNo === 5);
+          if (s5) s5.name = '박상현';
+
+          // Slot 1 최창호 퇴직 -> 정영철 즉시 대체 투입 (결원 없이 9인 정상 순환 연속 유지)
+          const s1 = members.find((m) => m.slotNo === 1);
+          if (s1) s1.name = '정영철';
+        }
       }
 
       // -----------------------------------------------------------------------
@@ -290,85 +311,101 @@ export class ShiftEngine {
       }
 
       // -----------------------------------------------------------------------
-      // 4. Support worker & Holiday Phase-11 Cover logic (8+1 mode)
+      // 4. Support worker & Holiday Phase-11 Cover logic (8+1 mode ONLY)
       // -----------------------------------------------------------------------
       let supportShift: ShiftCell | undefined = undefined;
 
-      if (isSupportActive) {
-        if (isWeekdayWorkday) {
-          // Weekday workday: Bang-an-bu support works
-          if (dMod3 === 0) {
-            supportShift = {
-              slotNo: 10,
-              memberName: '방안부지원',
-              unit: 'SUPPORT',
-              shiftCode: '3D',
-              badge: '3호기 지원',
-            };
-          } else if (dMod3 === 2) {
-            supportShift = {
-              slotNo: 10,
-              memberName: '방안부지원',
-              unit: 'SUPPORT',
-              shiftCode: '4D',
-              badge: '4호기 지원',
-            };
-          } else {
-            // dMod3 === 1: Neither unit has vacancy
-            // Swap D -> X with credit holder if available
-            // Candidates: workers scheduled for D today
-            const dCandidates = dayShifts.filter((s) => s.shiftCode === 'D');
-            const eligible = dCandidates
-              .map((s) => members.find((m) => m.slotNo === s.slotNo)!)
-              .filter((m) => m && m.credit > 0)
-              .sort((a, b) => b.credit - a.credit || (b.phase % 12) - (a.phase % 12));
-
-            if (eligible.length > 0) {
-              const target = eligible[0];
-              target.credit -= 1;
-              const targetCell = dayShifts.find((s) => s.slotNo === target.slotNo)!;
-              const unitNum = target.unit === '3U' ? '3D*' : '4D*';
-              targetCell.shiftCode = 'X';
-              targetCell.badge = '대체휴무';
-              targetCell.creditDelta = -1;
-              targetCell.isAdjusted = true;
-
+      if (mode === 'EIGHT_PLUS_DAYTIME') {
+        if (isSupportActive) {
+          if (isWeekdayWorkday) {
+            // Weekday workday: Bang-an-bu support works
+            if (dMod3 === 0) {
               supportShift = {
                 slotNo: 10,
                 memberName: '방안부지원',
                 unit: 'SUPPORT',
-                shiftCode: unitNum as ShiftCode,
-                badge: `${target.name} 대휴 지원`,
+                shiftCode: '3D',
+                badge: '3호기 지원',
+              };
+            } else if (dMod3 === 2) {
+              supportShift = {
+                slotNo: 10,
+                memberName: '방안부지원',
+                unit: 'SUPPORT',
+                shiftCode: '4D',
+                badge: '4호기 지원',
               };
             } else {
-              supportShift = {
-                slotNo: 10,
-                memberName: '방안부지원',
-                unit: 'SUPPORT',
-                shiftCode: '일근',
-                badge: '정상 일근',
-              };
+              // dMod3 === 1: Neither unit has vacancy
+              // Swap D -> X with credit holder if available
+              const dCandidates = dayShifts.filter((s) => s.shiftCode === 'D');
+              const eligible = dCandidates
+                .map((s) => members.find((m) => m.slotNo === s.slotNo)!)
+                .filter((m) => m && m.credit > 0)
+                .sort((a, b) => b.credit - a.credit || (b.phase % 12) - (a.phase % 12));
+
+              if (eligible.length > 0) {
+                const target = eligible[0];
+                target.credit -= 1;
+                const targetCell = dayShifts.find((s) => s.slotNo === target.slotNo)!;
+                const unitNum = target.unit === '3U' ? '3D*' : '4D*';
+                targetCell.shiftCode = 'X';
+                targetCell.badge = '대체휴무';
+                targetCell.creditDelta = -1;
+                targetCell.isAdjusted = true;
+
+                supportShift = {
+                  slotNo: 10,
+                  memberName: '방안부지원',
+                  unit: 'SUPPORT',
+                  shiftCode: unitNum as ShiftCode,
+                  badge: `${target.name} 대휴 지원`,
+                };
+              } else {
+                supportShift = {
+                  slotNo: 10,
+                  memberName: '방안부지원',
+                  unit: 'SUPPORT',
+                  shiftCode: '일근',
+                  badge: '정상 일근',
+                };
+              }
+            }
+          } else {
+            // Weekend or Holiday: Bang-an-bu OFF
+            supportShift = {
+              slotNo: 10,
+              memberName: '방안부지원',
+              unit: 'SUPPORT',
+              shiftCode: 'X',
+              badge: '휴무',
+            };
+
+            // Coverage vacancy check:
+            const targetUnit: UnitType = dMod3 === 0 ? '3U' : dMod3 === 2 ? '4U' : 'FLOAT';
+
+            if (targetUnit === '3U' || targetUnit === '4U') {
+              const p11Member = members.find(
+                (m) => m.unit === targetUnit && m.phase % 12 === 11 && (m.slotNo !== 1 || tempCoverSlotNo !== null)
+              );
+
+              if (p11Member) {
+                p11Member.credit += 1;
+                const cell = dayShifts.find((s) => s.slotNo === p11Member.slotNo);
+                if (cell) {
+                  cell.shiftCode = 'D';
+                  cell.badge = '대휴 적립(+1)';
+                  cell.creditDelta = 1;
+                  cell.isAdjusted = true;
+                }
+              }
             }
           }
-        } else {
-          // Weekend or Holiday: Bang-an-bu OFF
-          supportShift = {
-            slotNo: 10,
-            memberName: '방안부지원',
-            unit: 'SUPPORT',
-            shiftCode: 'X',
-            badge: '휴무',
-          };
-
-          // Coverage vacancy check:
-          // If dMod3 === 0 (3D blank) or dMod3 === 2 (4D blank), Phase-11 worker steps in (X -> D) and gets +1 credit
+        } else if (dateStr >= '2027-01-01' && dateStr <= '2027-01-03') {
+          // Special case: 2027-01-01 to 01-03 before Bang-an-bu arrives in 8+1 mode
           const targetUnit: UnitType = dMod3 === 0 ? '3U' : dMod3 === 2 ? '4U' : 'FLOAT';
-
           if (targetUnit === '3U' || targetUnit === '4U') {
-            const p11Member = members.find(
-              (m) => m.unit === targetUnit && m.phase % 12 === 11 && (m.slotNo !== 1 || tempCoverSlotNo !== null)
-            );
-
+            const p11Member = members.find((m) => m.unit === targetUnit && m.phase % 12 === 11);
             if (p11Member) {
               p11Member.credit += 1;
               const cell = dayShifts.find((s) => s.slotNo === p11Member.slotNo);
@@ -378,24 +415,6 @@ export class ShiftEngine {
                 cell.creditDelta = 1;
                 cell.isAdjusted = true;
               }
-            }
-          }
-        }
-      } else if (dateStr >= '2027-01-01' && dateStr <= '2027-01-03') {
-        // Special case: 2027-01-01 to 01-03 before Bang-an-bu arrives
-        // 2027-01-01 (holiday, d%3=2 -> 4D blank)
-        // 2027-01-02 (weekend, d%3=0 -> 3D blank)
-        const targetUnit: UnitType = dMod3 === 0 ? '3U' : dMod3 === 2 ? '4U' : 'FLOAT';
-        if (targetUnit === '3U' || targetUnit === '4U') {
-          const p11Member = members.find((m) => m.unit === targetUnit && m.phase % 12 === 11);
-          if (p11Member) {
-            p11Member.credit += 1;
-            const cell = dayShifts.find((s) => s.slotNo === p11Member.slotNo);
-            if (cell) {
-              cell.shiftCode = 'D';
-              cell.badge = '대휴 적립(+1)';
-              cell.creditDelta = 1;
-              cell.isAdjusted = true;
             }
           }
         }

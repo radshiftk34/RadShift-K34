@@ -69,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </button>
                 )}
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-200">
-                  {year === 2026 ? '2026 정상 9인' : '2027 8+1 지원'}
+                  {year === 2026 ? '2026 정상 9인' : '2027 정상 9인'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 hidden sm:block">

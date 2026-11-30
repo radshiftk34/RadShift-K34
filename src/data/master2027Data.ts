@@ -37,6 +37,7 @@ export const MEMBER_ANONYMIZED_MAP: Record<string, string> = {
   '이근현': 'HP-07',
   '송명관': 'HP-09',
   '최창호': 'HP-01',
+  '정영철': 'HP-01',
   '이재겸': 'HP-01',
   '방안부지원': '방안부지원',
 };
