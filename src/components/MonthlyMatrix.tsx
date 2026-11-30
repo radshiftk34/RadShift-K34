@@ -186,6 +186,12 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     }));
   }, [schedule, year, selectedMonth, slotMembers, overrides]);
 
+  const currentMonthRemark = useMemo(() => {
+    const dynamicMonths = buildDynamicMasterMonths(schedule, year, slotMembers, overrides);
+    const currMonthData = dynamicMonths.find((m) => m.month === selectedMonth);
+    return currMonthData?.remark || '';
+  }, [schedule, year, selectedMonth, slotMembers, overrides]);
+
   // Filtered rows
   const filteredRows = useMemo(() => {
     if (unitFilter === 'ALL') return dynamicRows;
@@ -352,6 +358,16 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
         </div>
       </div>
 
+      {/* Monthly Remark & Holiday Banner */}
+      {currentMonthRemark && (
+        <div className="bg-amber-50/90 border border-amber-200/90 rounded-2xl px-4 py-3 flex items-start space-x-3 text-xs text-amber-950 shadow-xs">
+          <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-1 font-semibold leading-relaxed whitespace-pre-line flex-1">
+            {currentMonthRemark}
+          </div>
+        </div>
+      )}
+
       {/* Color Legend Bar */}
       <div className="bg-white px-4 py-2 rounded-xl border border-slate-200 flex flex-wrap items-center gap-2 text-xs">
         <span className="text-slate-500 font-bold mr-1 flex items-center">
@@ -418,6 +434,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                     <th
                       key={d.dateStr}
                       ref={isToday ? todayHeaderRef : undefined}
+                      title={d.holidayName || undefined}
                       className={`px-0.5 py-1 text-center w-7 min-w-[24px] max-w-[28px] transition-all ${
                         isToday
                           ? 'bg-brand-600 text-white font-black border-x-2 border-t-2 border-brand-600 z-10 shadow-md ring-2 ring-brand-400'
@@ -463,6 +480,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                   return (
                     <th
                       key={`dow_${d.dateStr}`}
+                      title={d.holidayName || undefined}
                       className={`px-0.5 py-0.5 text-center font-bold text-[10px] ${
                         isToday
                           ? 'bg-brand-700 text-amber-200 font-black border-x-2 border-brand-600'

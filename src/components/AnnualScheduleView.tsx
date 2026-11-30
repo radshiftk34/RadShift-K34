@@ -26,6 +26,7 @@ import {
   DEFAULT_SLOT_MEMBERS,
 } from '../data/slotMembersData';
 import { DaySchedule, ShiftCode } from '../engine/types';
+import { isHoliday, getHolidayName } from '../engine/holidays';
 import { buildDynamicMasterMonths } from '../engine/dynamicScheduleService';
 
 interface AnnualScheduleViewProps {
@@ -371,21 +372,27 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                         성명
                       </th>
                       {m.days.map((dayNum: number, idx: number) => {
+                        const monthStr = String(m.month).padStart(2, '0');
+                        const dayStr = String(dayNum).padStart(2, '0');
+                        const dateStr = `${selectedYear}-${monthStr}-${dayStr}`;
+                        const isHol = isHoliday(dateStr);
+                        const holName = getHolidayName(dateStr);
                         const dow = m.dows[idx] || '';
                         const isWeekend = dow === '토' || dow === '일';
                         const isSunday = dow === '일';
                         return (
                           <th
                             key={dayNum}
+                            title={holName || undefined}
                             className={`px-0.5 py-1 text-center font-extrabold w-7 min-w-[24px] max-w-[28px] border-r border-slate-200 ${
-                              isSunday
+                              isHol || isSunday
                                 ? 'bg-red-100/70 text-red-700'
                                 : isWeekend
                                 ? 'bg-blue-100/70 text-blue-700'
                                 : 'text-slate-800'
                             }`}
                           >
-                            {dayNum}
+                            <span className="text-xs">{dayNum}</span>
                           </th>
                         );
                       })}
@@ -403,13 +410,20 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                         요일
                       </th>
                       {m.dows.map((dow: string, idx: number) => {
+                        const dayNum = m.days[idx];
+                        const monthStr = String(m.month).padStart(2, '0');
+                        const dayStr = String(dayNum).padStart(2, '0');
+                        const dateStr = `${selectedYear}-${monthStr}-${dayStr}`;
+                        const isHol = isHoliday(dateStr);
+                        const holName = getHolidayName(dateStr);
                         const isSunday = dow === '일';
                         const isSaturday = dow === '토';
                         return (
                           <th
                             key={idx}
+                            title={holName || undefined}
                             className={`px-0.5 py-1 text-center font-bold text-[10px] sm:text-[11px] w-7 min-w-[24px] max-w-[28px] border-r border-slate-200 ${
-                              isSunday
+                              isHol || isSunday
                                 ? 'text-red-600 bg-red-50'
                                 : isSaturday
                                 ? 'text-blue-600 bg-blue-50'
@@ -478,6 +492,11 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                           <td className="px-2 py-1 font-bold text-slate-900 border-r border-slate-200 whitespace-nowrap w-16 sm:w-20 min-w-[62px]">
                             <div className="flex items-center space-x-1 whitespace-nowrap">
                               <span className="text-xs font-bold tracking-tight">{displayName}</span>
+                              {mem.slotNo && (
+                                <span className="text-[9.5px] px-1 py-0.2 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200 whitespace-nowrap">
+                                  S{mem.slotNo}
+                                </span>
+                              )}
                               {mem.name.includes('지원') && (
                                 <span className="text-[10px] px-1 py-0.2 rounded bg-amber-100 text-amber-800 font-bold whitespace-nowrap">
                                   일근
