@@ -180,6 +180,8 @@ export default function App() {
             initialYear={year}
             onYearChange={setYear}
             slotMembers={slotMembers}
+            schedule={fullSchedule}
+            overrides={overrides}
           />
         )}
 

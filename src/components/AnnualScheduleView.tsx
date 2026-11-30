@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   master2027Data,
-  MasterMonth,
   getAnonymizedName,
   getExcelBadgeStyle,
 } from '../data/master2027Data';
@@ -25,23 +24,28 @@ import {
 import {
   SlotMemberData,
   DEFAULT_SLOT_MEMBERS,
-  getActiveMemberForSlot,
 } from '../data/slotMembersData';
+import { DaySchedule, ShiftCode } from '../engine/types';
+import { buildDynamicMasterMonths } from '../engine/dynamicScheduleService';
 
 interface AnnualScheduleViewProps {
+  schedule?: DaySchedule[];
   anonymize: boolean;
   onExportExcel: () => void;
   initialYear?: number;
   onYearChange?: (year: number) => void;
   slotMembers?: SlotMemberData[];
+  overrides?: Record<string, ShiftCode>;
 }
 
 export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
+  schedule = [],
   anonymize,
   onExportExcel,
   initialYear = 2026,
   onYearChange,
   slotMembers = DEFAULT_SLOT_MEMBERS,
+  overrides = {},
 }) => {
   const [selectedYear, setSelectedYear] = useState<2026 | 2027>(() =>
     initialYear === 2027 ? 2027 : 2026
@@ -65,24 +69,46 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
     }
   };
 
-  const currentData = selectedYear === 2026 ? master2026Data : master2027Data;
+  const fallbackData = selectedYear === 2026 ? master2026Data : master2027Data;
+
+  // Dynamically generated master months from schedule SSOT
+  const dynamicMonths = useMemo(() => {
+    if (schedule && schedule.length > 0) {
+      return buildDynamicMasterMonths(schedule, selectedYear, slotMembers, overrides);
+    }
+    return null;
+  }, [schedule, selectedYear, slotMembers, overrides]);
+
+  const currentMonths = useMemo(() => {
+    if (dynamicMonths && dynamicMonths.length > 0) {
+      return dynamicMonths;
+    }
+    return fallbackData.months;
+  }, [dynamicMonths, fallbackData]);
 
   const isYearConfigured = useMemo(() => {
-    if (!currentData || !currentData.months || currentData.months.length === 0) return false;
-    return currentData.months.some((m) =>
-      m.members && m.members.length > 0 && m.members.some((mem) => mem.shifts && mem.shifts.some((s) => s && s.trim() !== ''))
+    if (!currentMonths || currentMonths.length === 0) return false;
+    return currentMonths.some((m) =>
+      m.members && m.members.length > 0 && m.members.some((mem) => mem.shifts && mem.shifts.length > 0)
     );
-  }, [currentData]);
+  }, [currentMonths]);
 
-  const isMonthConfigured = (m: MasterMonth) => {
+  const isMonthConfigured = (m: any) => {
     if (!m.members || m.members.length === 0) return false;
-    return m.members.some((mem) => mem.shifts && mem.shifts.some((s) => s && s.trim() !== ''));
+    return m.members.some((mem: any) => mem.shifts && mem.shifts.length > 0);
   };
 
-  const displayedMonths: MasterMonth[] =
+  const currentData = useMemo(() => {
+    return {
+      ...fallbackData,
+      months: currentMonths as any,
+    };
+  }, [fallbackData, currentMonths]);
+
+  const displayedMonths: any[] =
     selectedMonthTab === 'ALL'
-      ? currentData.months
-      : currentData.months.filter((m) => m.month === selectedMonthTab);
+      ? currentMonths
+      : currentMonths.filter((m: any) => m.month === selectedMonthTab);
 
   return (
     <div className="space-y-6">
@@ -344,7 +370,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                       <th className="px-2 py-1.5 text-left font-bold w-16 sm:w-20 min-w-[62px] whitespace-nowrap border-r border-slate-300">
                         성명
                       </th>
-                      {m.days.map((dayNum, idx) => {
+                      {m.days.map((dayNum: number, idx: number) => {
                         const dow = m.dows[idx] || '';
                         const isWeekend = dow === '토' || dow === '일';
                         const isSunday = dow === '일';
@@ -376,7 +402,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                       <th className="px-2 py-1 text-left font-semibold text-[11px] w-16 sm:w-20 min-w-[62px] whitespace-nowrap border-r border-slate-300">
                         요일
                       </th>
-                      {m.dows.map((dow, idx) => {
+                      {m.dows.map((dow: string, idx: number) => {
                         const isSunday = dow === '일';
                         const isSaturday = dow === '토';
                         return (
@@ -402,44 +428,26 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
 
                   {/* Body: Members */}
                   <tbody className="divide-y divide-slate-200 bg-white">
-                    {m.members.map((mem, memIdx) => {
+                    {m.members.map((mem: any, memIdx: number) => {
                       // 2027년 정상 9인 모드: 8+1 지원조 행은 숨김 처리
                       if (selectedYear === 2027 && mem.name.includes('지원')) {
                         return null;
                       }
 
-                      // 인원 및 근무관리(slotMembers) SSOT 기준으로 이름 동적 결정
-                      let resolvedMemberName = mem.name;
-                      const targetDateStr = `${selectedYear}-${String(m.month).padStart(2, '0')}-15`;
-
-                      if (selectedYear === 2027) {
-                        if (mem.name === '신욱제' && memIdx === 0) {
-                          // 2027 엑셀 1행: 최창호 후임 정영철
-                          resolvedMemberName = getActiveMemberForSlot(slotMembers, 1, targetDateStr)?.name || '정영철';
-                        } else if (mem.name === '나상흠' || mem.name === '박상현') {
-                          resolvedMemberName = getActiveMemberForSlot(slotMembers, 5, targetDateStr)?.name || '박상현';
-                        } else if (mem.name === '최창호' || mem.name === '이재겸') {
-                          resolvedMemberName = getActiveMemberForSlot(slotMembers, 1, targetDateStr)?.name || '정영철';
-                        }
-                      } else {
-                        // 2026년: 슬롯별 인원관리 이름 동적 연동
-                        const s1Mem = getActiveMemberForSlot(slotMembers, 1, targetDateStr);
-                        if (mem.name === '최창호' && s1Mem) resolvedMemberName = s1Mem.name;
-                        const s5Mem = getActiveMemberForSlot(slotMembers, 5, targetDateStr);
-                        if (mem.name === '나상흠' && s5Mem) resolvedMemberName = s5Mem.name;
-                      }
+                      const resolvedMemberName = mem.name;
 
                       const unitLabel =
-                        mem.unit === '3'
+                        mem.unitLabel ||
+                        (mem.unit === '3'
                           ? '3호기'
                           : mem.unit === '4'
                           ? '4호기'
                           : mem.unit === '지원'
                           ? '지원'
-                          : `${mem.unit}호기`;
+                          : `${mem.unit}호기`);
 
-                      const isUnit3 = mem.unit === '3';
-                      const isUnit4 = mem.unit === '4';
+                      const isUnit3 = mem.unit === '3' || mem.unit === '3호기';
+                      const isUnit4 = mem.unit === '4' || mem.unit === '4호기';
                       const isSupport = mem.unit === '지원';
 
                       const unitBadgeStyle = isUnit3
@@ -479,7 +487,8 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                           </td>
 
                           {/* Shifts */}
-                          {mem.shifts.map((code, sIdx) => {
+                          {mem.shifts.map((codeItem: any, sIdx: number) => {
+                            const code = typeof codeItem === 'string' ? codeItem : codeItem?.code || '-';
                             const badgeStyle = getExcelBadgeStyle(code);
                             const dow = m.dows[sIdx];
                             const isSunday = dow === '일';
@@ -496,7 +505,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                                     : ''
                                 }`}
                               >
-                                {code ? (
+                                {code && code !== '-' ? (
                                   <span
                                     className={`inline-block w-5.5 h-5.5 sm:w-6 sm:h-6 leading-[22px] sm:leading-6 rounded-md text-[10px] sm:text-[11px] font-black border ${badgeStyle}`}
                                   >
@@ -522,7 +531,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                                   {m.remark
                                     .split('\n')
                                     .filter(Boolean)
-                                    .map((line, lIdx) => (
+                                    .map((line: string, lIdx: number) => (
                                       <div key={lIdx} className="leading-tight">
                                         {line}
                                       </div>

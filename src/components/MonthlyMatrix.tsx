@@ -26,8 +26,9 @@ import {
 import {
   SlotMemberData,
   DEFAULT_SLOT_MEMBERS,
-  getActiveMemberForSlot,
 } from '../data/slotMembersData';
+
+import { buildDynamicMasterMonths } from '../engine/dynamicScheduleService';
 
 interface MonthlyMatrixProps {
   schedule: DaySchedule[];
@@ -166,50 +167,24 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
   }
 
   const dynamicRows: DisplayRow[] = useMemo(() => {
-    // 인원 및 근무관리에 저장된 슬롯 인원(slotMembers SSOT)을 기준으로 1~9 슬롯 동적 행 산출
-    const slotsOrder = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-    const midDateStr = `${year}-${monthStr}-15`;
+    // 84일 호기 순환(슬롯 쉬프트) 및 인원 관리(slotMembers SSOT)를 완벽 반영한 동적 행 산출
+    const dynamicMonths = buildDynamicMasterMonths(schedule, year, slotMembers, overrides);
+    const currMonthData = dynamicMonths.find((m) => m.month === selectedMonth);
+    if (!currMonthData) return [];
 
-    return slotsOrder.map((sNo) => {
-      // 해당 월 기준 슬롯의 활성 인원 정보 조회
-      const activeMem = getActiveMemberForSlot(slotMembers, sNo, midDateStr);
-      const memberName = activeMem?.name || `HP-0${sNo}`;
-      const unit: '3호기' | '4호기' = activeMem?.unit || (sNo <= 4 ? '3호기' : '4호기');
-
-      const shifts = monthDays.map((d) => {
-        const s = d.shifts.find((shift) => shift.slotNo === sNo);
-        const cellKey = `${d.dateStr}_${sNo}`;
-        const activeCode = overrides[cellKey] || s?.shiftCode || 'X';
-        const isOverridden = Boolean(overrides[cellKey]);
-        return {
-          dateStr: d.dateStr,
-          code: activeCode,
-          isOverridden,
-          slotNo: sNo,
-        };
-      });
-
-      let dCount = 0, aCount = 0, nCount = 0;
-      for (const s of shifts) {
-        if (['D', '3D', '4D', '3D*', '4D*', '일근'].includes(s.code)) dCount++;
-        else if (s.code === 'A') aCount++;
-        else if (['N', '3N'].includes(s.code)) nCount++;
-      }
-
-      return {
-        id: `slot_${sNo}_${memberName}`,
-        unit,
-        unitLabel: unit,
-        name: memberName,
-        slotNo: sNo,
-        shifts,
-        dCount,
-        aCount,
-        nCount,
-        totalWork: dCount + aCount + nCount,
-      };
-    });
-  }, [year, monthDays, overrides, monthStr, slotMembers]);
+    return currMonthData.members.map((mem, idx) => ({
+      id: `${mem.name}_S${mem.slotNo}_${mem.unit}_${idx}`,
+      unit: mem.unit === '3' ? '3호기' : '4호기',
+      unitLabel: mem.unitLabel,
+      name: mem.name,
+      slotNo: mem.slotNo,
+      shifts: mem.shifts as any,
+      dCount: mem.dCount,
+      aCount: mem.aCount,
+      nCount: mem.nCount,
+      totalWork: mem.totalWork,
+    }));
+  }, [schedule, year, selectedMonth, slotMembers, overrides]);
 
   // Filtered rows
   const filteredRows = useMemo(() => {

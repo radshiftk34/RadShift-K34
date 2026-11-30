@@ -17,7 +17,7 @@ export interface SlotMemberData {
 }
 
 export const DEFAULT_SLOT_MEMBERS: SlotMemberData[] = [
-  // Slot 1 (① 위치): 2026 최창호 -> 2027 정영철
+  // Slot 1 (① 위치): 2026 최창호 -> 2027-01-01~03-07 정영철 -> 2027-03-08~ 이재겸
   {
     id: 'm-1-2026',
     slotNo: 1,
@@ -42,8 +42,23 @@ export const DEFAULT_SLOT_MEMBERS: SlotMemberData[] = [
     telegramId: '@jeong_yc',
     email: 'jeong_yc@khnp.co.kr',
     workStartDate: '2027-01-01',
-    workEndDate: '9999-12-31',
+    workEndDate: '2027-03-07',
     terminationReason: '2027-01-01 최창호 후임 신규 교체 투입 (정상 9인 체제)',
+    status: '재직중',
+    role: 'L2_HP',
+    accountStatus: 'approved',
+  },
+  {
+    id: 'm-1-2027-lee',
+    slotNo: 1,
+    unit: '3호기',
+    name: '이재겸',
+    phone: '010-3841-8888',
+    telegramId: '@lee_jk',
+    email: 'lee_jk@khnp.co.kr',
+    workStartDate: '2027-03-08',
+    workEndDate: '9999-12-31',
+    terminationReason: '2027-03-08 부터 정영철 과장 자리에 투입',
     status: '재직중',
     role: 'L2_HP',
     accountStatus: 'approved',

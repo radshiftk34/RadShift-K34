@@ -4,6 +4,7 @@ export interface MasterMemberRow {
   unit: string; // '3', '4', '지원'
   name: string;
   shifts: string[];
+  slotNo?: number;
 }
 
 export interface MasterMonth {
