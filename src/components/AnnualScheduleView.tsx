@@ -22,11 +22,18 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 
+import {
+  SlotMemberData,
+  DEFAULT_SLOT_MEMBERS,
+  getActiveMemberForSlot,
+} from '../data/slotMembersData';
+
 interface AnnualScheduleViewProps {
   anonymize: boolean;
   onExportExcel: () => void;
   initialYear?: number;
   onYearChange?: (year: number) => void;
+  slotMembers?: SlotMemberData[];
 }
 
 export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
@@ -34,6 +41,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
   onExportExcel,
   initialYear = 2026,
   onYearChange,
+  slotMembers = DEFAULT_SLOT_MEMBERS,
 }) => {
   const [selectedYear, setSelectedYear] = useState<2026 | 2027>(() =>
     initialYear === 2027 ? 2027 : 2026
@@ -395,6 +403,32 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                   {/* Body: Members */}
                   <tbody className="divide-y divide-slate-200 bg-white">
                     {m.members.map((mem, memIdx) => {
+                      // 2027년 정상 9인 모드: 8+1 지원조 행은 숨김 처리
+                      if (selectedYear === 2027 && mem.name.includes('지원')) {
+                        return null;
+                      }
+
+                      // 인원 및 근무관리(slotMembers) SSOT 기준으로 이름 동적 결정
+                      let resolvedMemberName = mem.name;
+                      const targetDateStr = `${selectedYear}-${String(m.month).padStart(2, '0')}-15`;
+
+                      if (selectedYear === 2027) {
+                        if (mem.name === '신욱제' && memIdx === 0) {
+                          // 2027 엑셀 1행: 최창호 후임 정영철
+                          resolvedMemberName = getActiveMemberForSlot(slotMembers, 1, targetDateStr)?.name || '정영철';
+                        } else if (mem.name === '나상흠' || mem.name === '박상현') {
+                          resolvedMemberName = getActiveMemberForSlot(slotMembers, 5, targetDateStr)?.name || '박상현';
+                        } else if (mem.name === '최창호' || mem.name === '이재겸') {
+                          resolvedMemberName = getActiveMemberForSlot(slotMembers, 1, targetDateStr)?.name || '정영철';
+                        }
+                      } else {
+                        // 2026년: 슬롯별 인원관리 이름 동적 연동
+                        const s1Mem = getActiveMemberForSlot(slotMembers, 1, targetDateStr);
+                        if (mem.name === '최창호' && s1Mem) resolvedMemberName = s1Mem.name;
+                        const s5Mem = getActiveMemberForSlot(slotMembers, 5, targetDateStr);
+                        if (mem.name === '나상흠' && s5Mem) resolvedMemberName = s5Mem.name;
+                      }
+
                       const unitLabel =
                         mem.unit === '3'
                           ? '3호기'
@@ -416,11 +450,11 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                         ? 'bg-purple-100 text-purple-800 border-purple-200'
                         : 'bg-slate-100 text-slate-700 border-slate-200';
 
-                      const displayName = getAnonymizedName(mem.name, anonymize);
+                      const displayName = getAnonymizedName(resolvedMemberName, anonymize);
 
                       return (
                         <tr
-                          key={`${mem.name}_${mem.unit}_${memIdx}`}
+                          key={`${resolvedMemberName}_${mem.unit}_${memIdx}`}
                           className="hover:bg-slate-50/70 transition-colors"
                         >
                           {/* Unit Cell */}

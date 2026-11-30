@@ -58,6 +58,8 @@ export interface SlotMemberAdminProps {
   year: number;
   onCommitSchedule?: (overrides: Record<string, any>, auditMsg: string) => void;
   onRoleChange?: (role: UserRole) => void;
+  slotMembers?: SlotMemberData[];
+  onUpdateSlotMembers?: (members: SlotMemberData[]) => void;
 }
 
 export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
@@ -67,6 +69,8 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
   year,
   onCommitSchedule,
   onRoleChange,
+  slotMembers,
+  onUpdateSlotMembers,
 }) => {
   // Pure display name helper placed upfront to prevent unhoisted ReferenceError
   const getDisplayName = (slotNo: number, name: string) => {
@@ -488,6 +492,13 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
     }, 4000);
   };
 
+  // Sync with parent slotMembers prop if provided
+  useEffect(() => {
+    if (slotMembers && slotMembers.length > 0) {
+      setMembers(slotMembers);
+    }
+  }, [slotMembers]);
+
   // Load slot members from Supabase on mount if available
   useEffect(() => {
     let isMounted = true;
@@ -497,6 +508,9 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
         const remoteSlots = await fetchRemoteSlots();
         if (isMounted && remoteSlots && remoteSlots.length > 0) {
           setMembers(remoteSlots);
+          if (onUpdateSlotMembers) {
+            onUpdateSlotMembers(remoteSlots);
+          }
         }
       } catch (err) {
         console.error('Failed to load remote slots on mount:', err);
@@ -506,7 +520,7 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [onUpdateSlotMembers]);
 
   // ---------------------------------------------------------------------------
   // 공식 근무표 기준 현재 기준일 원형 큐 슬롯 배정 목록 (1~9칸)
@@ -639,13 +653,18 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
 
     setIsSavingMember(true);
 
-    // 1. Update React state immediately
+    // 1. Update React state immediately & propagate to parent SSOT
+    let updatedList: SlotMemberData[];
     if (isAddingNew) {
-      setMembers((prev) => [...prev, editingMember]);
+      updatedList = [...members, editingMember];
     } else {
-      setMembers((prev) =>
-        prev.map((m) => (m.id === editingMember.id ? editingMember : m))
+      updatedList = members.map((m) =>
+        m.id === editingMember.id ? editingMember : m
       );
+    }
+    setMembers(updatedList);
+    if (onUpdateSlotMembers) {
+      onUpdateSlotMembers(updatedList);
     }
 
     // 2. Direct DB Save to Supabase (rotation_slots)
@@ -691,7 +710,11 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
     );
     if (!confirmed) return;
 
-    setMembers((prev) => prev.filter((m) => m.id !== memberId));
+    const nextList = members.filter((m) => m.id !== memberId);
+    setMembers(nextList);
+    if (onUpdateSlotMembers) {
+      onUpdateSlotMembers(nextList);
+    }
 
     if (isSupabaseConfigured) {
       try {

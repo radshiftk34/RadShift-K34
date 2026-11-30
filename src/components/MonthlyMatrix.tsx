@@ -23,6 +23,12 @@ import {
   Layers,
 } from 'lucide-react';
 
+import {
+  SlotMemberData,
+  DEFAULT_SLOT_MEMBERS,
+  getActiveMemberForSlot,
+} from '../data/slotMembersData';
+
 interface MonthlyMatrixProps {
   schedule: DaySchedule[];
   year: number;
@@ -33,6 +39,7 @@ interface MonthlyMatrixProps {
   onResetOverrides: () => void;
   onYearChange?: (year: number) => void;
   onOpenAnnualView?: () => void;
+  slotMembers?: SlotMemberData[];
 }
 
 export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
@@ -45,6 +52,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
   onResetOverrides,
   onYearChange,
   onOpenAnnualView,
+  slotMembers = DEFAULT_SLOT_MEMBERS,
 }) => {
   // Current real-world date for "Today" highlighting
   const today = useMemo(() => new Date(), []);
@@ -158,88 +166,15 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
   }
 
   const dynamicRows: DisplayRow[] = useMemo(() => {
-    if (year === 2026 && masterMonth) {
-      // 2026: Use official 84-day circular queue rows from Excel
-      return masterMonth.members.map((mem, memIdx) => {
-        let u: '3호기' | '4호기' | '지원' = mem.unit === '3' ? '3호기' : '4호기';
-        if (mem.unit === '지원' || mem.name.includes('지원')) {
-          u = '지원';
-        }
-        // 고리 3,4호기 원형 큐: 1~4슬롯 3호기, 5~9슬롯 4호기.
-        // 송명관 요원(S9 슬롯)은 항상 4호기로 표시 (통상이 아닌 4호기 고정 소속)
-        if (mem.name === '송명관') {
-          u = '4호기';
-        }
-
-        const shifts = mem.shifts.map((baseCode, dIdx) => {
-          const dayNum = masterMonth.days[dIdx];
-          const dateStr = `${year}-${monthStr}-${String(dayNum).padStart(2, '0')}`;
-          // Check if there is an override for this date and member
-          const daySchedule = monthDays.find((d) => d.dateStr === dateStr);
-          const shiftItem = daySchedule?.shifts.find((s) => s.memberName === mem.name);
-          const cellKey = shiftItem ? `${dateStr}_${shiftItem.slotNo}` : '';
-          const activeCode = (cellKey && overrides[cellKey]) ? overrides[cellKey] : baseCode;
-          const isOverridden = Boolean(cellKey && overrides[cellKey]);
-
-          return {
-            dateStr,
-            code: activeCode,
-            isOverridden,
-            slotNo: shiftItem?.slotNo,
-          };
-        });
-
-        // Determine slotNo for member
-        let memberSlotNo: number | undefined = undefined;
-        for (const s of shifts) {
-          if (s.slotNo) {
-            memberSlotNo = s.slotNo;
-            break;
-          }
-        }
-        if (!memberSlotNo) {
-          const found = monthDays[0]?.shifts.find((s) => s.memberName === mem.name);
-          memberSlotNo = found?.slotNo;
-        }
-        if (!memberSlotNo && mem.name === '송명관') {
-          memberSlotNo = 9;
-        }
-
-        let dCount = 0, aCount = 0, nCount = 0;
-        for (const s of shifts) {
-          if (['D', '3D', '4D', '3D*', '4D*', '일근'].includes(s.code)) dCount++;
-          else if (s.code === 'A') aCount++;
-          else if (['N', '3N'].includes(s.code)) nCount++;
-        }
-
-        return {
-          id: `${mem.name}_${u}_${memIdx}`,
-          unit: u,
-          unitLabel: u,
-          name: mem.name,
-          slotNo: memberSlotNo,
-          shifts,
-          dCount,
-          aCount,
-          nCount,
-          totalWork: dCount + aCount + nCount,
-        };
-      });
-    }
-
-    // 2027 (정상 9인 모드: 최창호 후임 정영철 투입, 결원/8+1 없이 연속 순환)
+    // 인원 및 근무관리에 저장된 슬롯 인원(slotMembers SSOT)을 기준으로 1~9 슬롯 동적 행 산출
     const slotsOrder = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-    const firstDay = monthDays[0];
-    const firstDayShifts = firstDay?.shifts || [];
+    const midDateStr = `${year}-${monthStr}-15`;
 
     return slotsOrder.map((sNo) => {
-      const firstShift = firstDayShifts.find((s) => s.slotNo === sNo);
-      const memberName =
-        firstShift?.memberName ||
-        (sNo === 1 ? '정영철' : sNo === 5 ? '박상현' : sNo === 9 ? '송명관' : `HP-0${sNo}`);
-
-      // 슬롯 소속 호기 결정: 1~4번 슬롯 3호기, 5~9번 슬롯 4호기
-      const u: '3호기' | '4호기' = sNo <= 4 ? '3호기' : '4호기';
+      // 해당 월 기준 슬롯의 활성 인원 정보 조회
+      const activeMem = getActiveMemberForSlot(slotMembers, sNo, midDateStr);
+      const memberName = activeMem?.name || `HP-0${sNo}`;
+      const unit: '3호기' | '4호기' = activeMem?.unit || (sNo <= 4 ? '3호기' : '4호기');
 
       const shifts = monthDays.map((d) => {
         const s = d.shifts.find((shift) => shift.slotNo === sNo);
@@ -263,8 +198,8 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
 
       return {
         id: `slot_${sNo}_${memberName}`,
-        unit: u,
-        unitLabel: u,
+        unit,
+        unitLabel: unit,
         name: memberName,
         slotNo: sNo,
         shifts,
@@ -274,7 +209,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
         totalWork: dCount + aCount + nCount,
       };
     });
-  }, [year, masterMonth, monthDays, overrides, monthStr]);
+  }, [year, monthDays, overrides, monthStr, slotMembers]);
 
   // Filtered rows
   const filteredRows = useMemo(() => {

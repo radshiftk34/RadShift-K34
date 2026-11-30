@@ -105,8 +105,12 @@ export function runScenarioSimulation(
   baselineEngine: ShiftEngine,
   options: DynamicScenarioOptions
 ): ScenarioSimulationResult {
-  // Scenario days (using deterministic 2027 engine)
-  const scenarioDays = baselineEngine.generateSchedule(options.startDate, options.endDate);
+  // Scenario days (using deterministic engine with requested mode)
+  const scenarioDays = baselineEngine.generateSchedule(
+    options.startDate,
+    options.endDate,
+    options.mode || 'EIGHT_PLUS_DAYTIME'
+  );
 
   // Baseline days: Pure 9-person schedule (where Slot 1 has Choi Chang-ho without vacancy)
   const baselineDays: DaySchedule[] = scenarioDays.map((d) => {

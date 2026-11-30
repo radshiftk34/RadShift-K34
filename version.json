@@ -1,12 +1,26 @@
 {
-  "version": "1.5.15",
+  "version": "1.5.16",
   "releaseDate": "2026-11-30",
-  "buildNumber": 27,
+  "buildNumber": 28,
   "appName": "RadShift_K34",
   "serviceName": "한수원 HP 교대근무 관리(고리3,4호기)",
   "repository": "https://github.com/radshiftk34/RadShift-K34",
   "gitCommit": "HEAD",
   "updates": [
+    {
+      "version": "1.5.16",
+      "date": "2026-11-30",
+      "build": 28,
+      "title": "인원 및 근무관리(slotMembers SSOT) 기반 월간·연간·대시보드 전면 연동 및 2026 규칙 정립",
+      "notes": [
+        "인원 및 근무관리(SlotMemberAdmin)에 등록/저장된 슬롯 인원 정보(slotMembers)를 전역 SSOT로 일원화",
+        "월간 근무표(MonthlyMatrix): 슬롯 인원 데이터에 기반하여 1~9 슬롯 동적 행 산출 및 실시간 인원명/호기 자동 연동",
+        "연간 근무표(AnnualScheduleView): 인원 및 근무관리의 슬롯별 유효 재직 기간에 따라 월별 인원명을 실시간 동적 매핑",
+        "오늘/익일 대시보드(TodayDashboard): 대상 일자 기준 해당 슬롯의 활성 재직자 성명을 slotMembers SSOT에서 직접 조회하여 표출",
+        "교대엔진(shiftEngine): 커스텀 slotMembers 동적 주입 지원 및 2026년 공식 규칙(12일 주기, 21일 통상Day, 84일 호기 교대)과 슬롯 재직 기간 완벽 결합",
+        "관리자 콘솔에서 인원 정보 추가/수정/삭제 시 최상위 앱 상태 및 공유 DB(Supabase)에 즉각 반영되어 전 화면 실시간 갱신"
+      ]
+    },
     {
       "version": "1.5.15",
       "date": "2026-11-30",

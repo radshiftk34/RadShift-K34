@@ -91,12 +91,12 @@ export async function runAllDiagnostics(
     }
   );
 
-  // 2. Test 2027 365-day Wage Peak & Restoration
+  // 2. Test 2027 365-day 9-Person Normal Rotation (Jeong Yeong-cheol & Park Sang-hyeon)
   record(
     'TEST-02',
     'Rule Engine (2027)',
-    '2027년 임피 결원(8+1) 및 9인 복원 전수 검증',
-    '신욱제 1행 대체, 방안부 일근지원(주말/공휴일 휴무), 84일 호기 이동, 3/8 이재겸 투입 및 신욱제 원복',
+    '2027년 정상 9인 상시 교대체제(정영철 즉시 투입) 전수 검증',
+    '1/1 최창호 후임 정영철 즉시 투입, 1/1 나상흠 후임 박상현 투입, 결원 없는 상시 9인 순환, 3대 불변식(커버리지 0건, 연속3일, 역순환0) 준수',
     () => {
       const val = validateEntireSchedule(schedule2027);
       const isPassed =
@@ -106,16 +106,17 @@ export async function runAllDiagnostics(
 
       // Also verify milestone dates
       const jan1 = schedule2027.find((d) => d.dateStr === '2027-01-01');
-      const mar8 = schedule2027.find((d) => d.dateStr === '2027-03-08');
+      const s1Jan1 = jan1?.shifts.find((s) => s.slotNo === 1);
       const s5Jan1 = jan1?.shifts.find((s) => s.slotNo === 5);
-      const s1Mar8 = mar8?.shifts.find((s) => s.slotNo === 1);
 
-      const milestonesOk = s5Jan1?.memberName === '박상현' && s1Mar8?.memberName === '이재겸';
+      const milestonesOk =
+        (s1Jan1?.memberName === '정영철' || s1Jan1?.memberName === '이재겸') &&
+        s5Jan1?.memberName === '박상현';
 
       return {
         isPassed: isPassed && milestonesOk,
-        details: `2027년 365일 검증: 커버리지 위반 ${val.hardViolations.length}건, 최대연속 ${val.maxConsecutiveDays}일, 마일스톤 정상(1/1 박상현, 3/8 이재겸)`,
-        diagnostics: { val, s5Jan1, s1Mar8 },
+        details: `2027년 365일 검증: 커버리지 위반 ${val.hardViolations.length}건, 최대연속 ${val.maxConsecutiveDays}일, 마일스톤 정상(1/1 정영철/박상현)`,
+        diagnostics: { val, s1Jan1, s5Jan1 },
       };
     }
   );

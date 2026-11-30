@@ -16,6 +16,12 @@ import {
   loadBanganAssignments,
 } from '../services/banganScheduleService';
 
+import {
+  SlotMemberData,
+  DEFAULT_SLOT_MEMBERS,
+  getActiveMemberForSlot,
+} from '../data/slotMembersData';
+
 interface TodayDashboardProps {
   schedule: DaySchedule[];
   anonymize: boolean;
@@ -23,6 +29,7 @@ interface TodayDashboardProps {
   onOpenBanganTab?: () => void;
   onYearChange?: (year: number) => void;
   overrides?: Record<string, ShiftCode>;
+  slotMembers?: SlotMemberData[];
 }
 
 export const TodayDashboard: React.FC<TodayDashboardProps> = ({
@@ -32,6 +39,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
   onOpenBanganTab,
   onYearChange,
   overrides,
+  slotMembers = DEFAULT_SLOT_MEMBERS,
 }) => {
   // Current real-world date string (YYYY-MM-DD)
   const todayDateStr = useMemo(() => {
@@ -142,6 +150,16 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
       }
       return '방안부지원 (미배정)';
     }
+
+    // slotMembers SSOT에서 대상 날짜 기준 인원명 실시간 조회
+    const dStr = targetDate || today?.dateStr || '';
+    if (dStr && cell.slotNo >= 1 && cell.slotNo <= 9) {
+      const activeMem = getActiveMemberForSlot(slotMembers, cell.slotNo, dStr);
+      if (activeMem) {
+        return activeMem.name;
+      }
+    }
+
     return cell.memberName;
   };
 

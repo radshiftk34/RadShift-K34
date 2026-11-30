@@ -21,15 +21,32 @@ import {
   checkDbConnection,
   fetchRemoteOverrides,
   saveRemoteOverride,
+  fetchRemoteSlots,
 } from './services/dbSyncService';
+import {
+  SlotMemberData,
+  DEFAULT_SLOT_MEMBERS,
+} from './data/slotMembersData';
 
 export default function App() {
   const engine = useMemo(() => new ShiftEngine(), []);
 
-  // Pre-generate full schedules
-  const schedule2026 = useMemo(() => engine.generateSchedule('2026-01-01', '2026-12-31'), [engine]);
-  const schedule2027 = useMemo(() => engine.generateSchedule('2027-01-01', '2027-12-31'), [engine]);
-  const schedule2028 = useMemo(() => engine.generateSchedule('2028-01-01', '2028-12-31'), [engine]);
+  // Single Source of Truth for HP Slot Members (synced with DB)
+  const [slotMembers, setSlotMembers] = useState<SlotMemberData[]>(DEFAULT_SLOT_MEMBERS);
+
+  // Pre-generate full schedules based on current slotMembers SSOT
+  const schedule2026 = useMemo(
+    () => engine.generateSchedule('2026-01-01', '2026-12-31', 'NORMAL_9', slotMembers),
+    [engine, slotMembers]
+  );
+  const schedule2027 = useMemo(
+    () => engine.generateSchedule('2027-01-01', '2027-12-31', 'NORMAL_9', slotMembers),
+    [engine, slotMembers]
+  );
+  const schedule2028 = useMemo(
+    () => engine.generateSchedule('2028-01-01', '2028-12-31', 'NORMAL_9', slotMembers),
+    [engine, slotMembers]
+  );
   const fullSchedule = useMemo(
     () => [...schedule2026, ...schedule2027, ...schedule2028],
     [schedule2026, schedule2027, schedule2028]
@@ -55,9 +72,16 @@ export default function App() {
     checkDbConnection().then((res) => {
       setIsDbConnected(res.isConnected);
       if (res.isConnected) {
+        // 1. Overrides
         fetchRemoteOverrides().then((remoteOverrides) => {
           if (Object.keys(remoteOverrides).length > 0) {
             setOverrides((prev) => ({ ...prev, ...remoteOverrides }));
+          }
+        });
+        // 2. Slot Members SSOT
+        fetchRemoteSlots().then((remoteSlots) => {
+          if (remoteSlots && remoteSlots.length > 0) {
+            setSlotMembers(remoteSlots);
           }
         });
       }
@@ -145,6 +169,7 @@ export default function App() {
             onResetOverrides={handleResetOverrides}
             onYearChange={setYear}
             onOpenAnnualView={() => setActiveTab('annual')}
+            slotMembers={slotMembers}
           />
         )}
 
@@ -154,6 +179,7 @@ export default function App() {
             onExportExcel={handleExportExcel}
             initialYear={year}
             onYearChange={setYear}
+            slotMembers={slotMembers}
           />
         )}
 
@@ -165,6 +191,7 @@ export default function App() {
             onYearChange={setYear}
             onOpenBanganTab={() => setActiveTab('bangan')}
             overrides={overrides}
+            slotMembers={slotMembers}
           />
         )}
 
@@ -218,6 +245,8 @@ export default function App() {
               setOverrides((prev) => ({ ...prev, ...newOverrides }))
             }
             onRoleChange={setCurrentRole}
+            slotMembers={slotMembers}
+            onUpdateSlotMembers={setSlotMembers}
           />
         )}
 

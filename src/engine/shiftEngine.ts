@@ -1,5 +1,10 @@
 import { DaySchedule, ShiftCell, ShiftCode, UnitType } from './types';
 import { isHoliday, getHolidayName } from './holidays';
+import {
+  SlotMemberData,
+  DEFAULT_SLOT_MEMBERS,
+  getActiveMemberForSlot,
+} from '../data/slotMembersData';
 
 export const CYCLE_12: ShiftCode[] = ['D', 'D', 'X', 'A', 'A', 'A', 'X', 'N', 'N', 'N', 'X', 'X'];
 
@@ -56,25 +61,31 @@ export class ShiftEngine {
    * Generates continuous schedule from anchor date up to the given end date.
    * mode: 'NORMAL_9' (default: 2027 Choi Chang-ho replaced by Jeong Yeong-cheol, 9-person system continuous)
    *       'EIGHT_PLUS_DAYTIME' (legacy 8+1 scenario: vacancy, Shin Uk-je temp cover, Bang-an-bu support)
+   * customSlotMembers: SSOT slot member roster from Member & Shift Management
    */
   public generateSchedule(
     startDateStr: string,
     endDateStr: string,
-    mode: 'NORMAL_9' | 'EIGHT_PLUS_DAYTIME' = 'NORMAL_9'
+    mode: 'NORMAL_9' | 'EIGHT_PLUS_DAYTIME' = 'NORMAL_9',
+    customSlotMembers?: SlotMemberData[]
   ): DaySchedule[] {
+    const slotMembers = customSlotMembers && customSlotMembers.length > 0 ? customSlotMembers : DEFAULT_SLOT_MEMBERS;
     const totalDays = getDaysBetween(this.anchorDateStr, endDateStr) + 1;
     const startDayIndex = getDaysBetween(this.anchorDateStr, startDateStr);
 
     const allDays: DaySchedule[] = [];
 
     // State tracking across days
-    const members: MemberState[] = INITIAL_SLOTS.map((s) => ({
-      slotNo: s.slotNo,
-      name: s.initialName,
-      unit: s.initialUnit,
-      phase: s.initialPhase,
-      credit: 0,
-    }));
+    const members: MemberState[] = INITIAL_SLOTS.map((s) => {
+      const initialActive = getActiveMemberForSlot(slotMembers, s.slotNo, this.anchorDateStr);
+      return {
+        slotNo: s.slotNo,
+        name: initialActive?.name || s.initialName,
+        unit: s.initialUnit,
+        phase: s.initialPhase,
+        credit: 0,
+      };
+    });
 
     // In normal rotation, current float slot index (0 to 8 corresponding to slot 9, 1, 2, ..., 8)
     const floatSlotOrder = [9, 1, 2, 3, 4, 5, 6, 7, 8];
@@ -299,9 +310,22 @@ export class ShiftEngine {
           }
         }
 
+        // Determine member name based on mode:
+        // In NORMAL_9 mode, resolve dynamically from slotMembers SSOT
+        // In legacy EIGHT_PLUS_DAYTIME mode, follow legacy state transitions (e.g. Choi Chang-ho (vacancy), Lee Jae-gyeom)
+        let finalMemberName = m.name;
+        if (mode === 'NORMAL_9') {
+          const activePerson = getActiveMemberForSlot(slotMembers, m.slotNo, dateStr);
+          finalMemberName = activePerson?.name || m.name;
+        } else {
+          if (is8PersonMode && m.slotNo === 1 && tempCoverSlotNo === 8) {
+            finalMemberName = '최창호(결원)';
+          }
+        }
+
         dayShifts.push({
           slotNo: m.slotNo,
-          memberName: m.name,
+          memberName: finalMemberName,
           unit: m.unit,
           shiftCode: code,
           phase: m.phase % 12,
