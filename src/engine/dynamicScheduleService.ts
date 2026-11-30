@@ -1,5 +1,5 @@
 import { DaySchedule, ShiftCode } from './types';
-import { SlotMemberData, DEFAULT_SLOT_MEMBERS } from '../data/slotMembersData';
+import { SlotMemberData, DEFAULT_SLOT_MEMBERS, getActiveMemberForSlot } from '../data/slotMembersData';
 
 export interface DynamicMasterRow {
   unit: '3' | '4';
@@ -30,122 +30,170 @@ export interface DynamicMasterMonth {
 
 export interface RosterSlotConfig {
   displaySlotNo: number; // S1 ~ S9
-  name: string;
+  baseSlotNo: number; // 1 ~ 9 (Single Source of Truth link to slotMembers)
   unit: '3' | '4';
+  dateRange?: {
+    startDate?: string; // e.g. '2027-04-26'
+    endDate?: string; // e.g. '2027-04-25'
+  };
   splitWith?: {
-    name: string;
-    switchDate: string; // YYYY-MM-DD (e.g. 2027-03-08)
+    switchDate: string; // YYYY-MM-DD (e.g. 2027-03-08 for mid-month personnel switch)
   };
 }
 
 /**
- * Returns exact 9-person circular queue roster configuration for a given month,
- * strictly adhering to the 84-day unit swap and slot shift rules.
+ * Returns exact official 9-person circular queue roster configuration for a given month,
+ * strictly matching the official Excel schedule (1~12 months) and 84-day unit swap rules.
  *
- * Rule 1: 2027-02-01 (6th Cycle) Song Myeong-gwan moves to Unit 3 as S1.
- *         Roster becomes: Song Myeong-gwan(S1), Jeong Yeong-cheol(S2), Son Jeong-gi(S3),
- *         Park Gyeong-uk(S4), Im Won-taek(S5), Park Sang-hyeon(S6), Kwon Jae-ho(S7),
- *         Lee Geun-hyeon(S8), Shin Uk-je(S9).
- * Rule 2: 2027-03-08 Lee Jae-gyeom replaces Jeong Yeong-cheol in S2.
+ * All rows are bound to `baseSlotNo` (1~9), which dynamically resolves real personnel names
+ * and details from the `slotMembers` SSOT in real time.
  */
 export function getRosterConfigForMonth(year: number, month: number): RosterSlotConfig[] {
   if (year === 2027) {
     if (month === 1) {
-      // 5th Cycle: 3U (S1~S4), 4U (S5~S9)
+      // 5th Cycle: 3U (4 persons), 4U (5 persons)
+      // 3U: base 1 (정영철), base 2 (손정기), base 3 (박경욱), base 4 (임원택)
+      // 4U: base 5 (박상현), base 6 (권재호), base 7 (이근현), base 8 (신욱제), base 9 (송명관)
       return [
-        { displaySlotNo: 1, name: '정영철', unit: '3' },
-        { displaySlotNo: 2, name: '손정기', unit: '3' },
-        { displaySlotNo: 3, name: '박경욱', unit: '3' },
-        { displaySlotNo: 4, name: '임원택', unit: '3' },
-        { displaySlotNo: 5, name: '박상현', unit: '4' },
-        { displaySlotNo: 6, name: '권재호', unit: '4' },
-        { displaySlotNo: 7, name: '이근현', unit: '4' },
-        { displaySlotNo: 8, name: '신욱제', unit: '4' },
-        { displaySlotNo: 9, name: '송명관', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 4, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 6, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 8, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 9, unit: '4' },
       ];
     } else if (month === 2) {
-      // 6th Cycle (Starts 2/1): Song Myeong-gwan moves to 3U as S1!
-      // S1=송명관, S2=정영철, S3=손정기, S4=박경욱, S5=임원택, S6=박상현, S7=권재호, S8=이근현, S9=신욱제
+      // 6th Cycle (Starts 2/1): base 9 (송명관) moves to 3U as S1!
+      // 3U: S1(base 9), S2(base 1), S3(base 2), S4(base 3), S5(base 4)
+      // 4U: S6(base 5), S7(base 6), S8(base 7), S9(base 8)
       return [
-        { displaySlotNo: 1, name: '송명관', unit: '3' },
-        { displaySlotNo: 2, name: '정영철', unit: '3' },
-        { displaySlotNo: 3, name: '손정기', unit: '3' },
-        { displaySlotNo: 4, name: '박경욱', unit: '3' },
-        { displaySlotNo: 5, name: '임원택', unit: '3' },
-        { displaySlotNo: 6, name: '박상현', unit: '4' },
-        { displaySlotNo: 7, name: '권재호', unit: '4' },
-        { displaySlotNo: 8, name: '이근현', unit: '4' },
-        { displaySlotNo: 9, name: '신욱제', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 9, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 4, unit: '3' },
+        { displaySlotNo: 6, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 8, unit: '4' },
       ];
     } else if (month === 3) {
-      // 6th Cycle Month 3: S2 splits between Jeong Yeong-cheol (3/1~3/7) and Lee Jae-gyeom (3/8~3/31)
+      // 6th Cycle Month 3: S2 (base 1) splits between Jeong Yeong-cheol (3/1~3/7) and Lee Jae-gyeom (3/8~3/31)
       return [
-        { displaySlotNo: 1, name: '송명관', unit: '3' },
+        { displaySlotNo: 1, baseSlotNo: 9, unit: '3' },
         {
           displaySlotNo: 2,
-          name: '정영철',
+          baseSlotNo: 1,
           unit: '3',
-          splitWith: { name: '이재겸', switchDate: '2027-03-08' },
+          splitWith: { switchDate: '2027-03-08' },
         },
-        { displaySlotNo: 3, name: '손정기', unit: '3' },
-        { displaySlotNo: 4, name: '박경욱', unit: '3' },
-        { displaySlotNo: 5, name: '임원택', unit: '3' },
-        { displaySlotNo: 6, name: '박상현', unit: '4' },
-        { displaySlotNo: 7, name: '권재호', unit: '4' },
-        { displaySlotNo: 8, name: '이근현', unit: '4' },
-        { displaySlotNo: 9, name: '신욱제', unit: '4' },
+        { displaySlotNo: 3, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 4, unit: '3' },
+        { displaySlotNo: 6, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 8, unit: '4' },
       ];
     } else if (month === 4) {
-      // 6th Cycle Month 4: S2 is Lee Jae-gyeom
+      // 6th -> 7th Cycle: 4/26 base 4 (임원택) moves to 4U!
+      // In Excel: Row 42 is Im Won-taek 3U (4/1~4/25, 4/26~30 blank)
+      //           Row 43 is Im Won-taek 4U (4/1~4/25 blank, 4/26~30 work)
       return [
-        { displaySlotNo: 1, name: '송명관', unit: '3' },
-        { displaySlotNo: 2, name: '이재겸', unit: '3' },
-        { displaySlotNo: 3, name: '손정기', unit: '3' },
-        { displaySlotNo: 4, name: '박경욱', unit: '3' },
-        { displaySlotNo: 5, name: '임원택', unit: '3' },
-        { displaySlotNo: 6, name: '박상현', unit: '4' },
-        { displaySlotNo: 7, name: '권재호', unit: '4' },
-        { displaySlotNo: 8, name: '이근현', unit: '4' },
-        { displaySlotNo: 9, name: '신욱제', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 9, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 3, unit: '3' },
+        {
+          displaySlotNo: 5,
+          baseSlotNo: 4,
+          unit: '3',
+          dateRange: { endDate: '2027-04-25' },
+        },
+        {
+          displaySlotNo: 5,
+          baseSlotNo: 4,
+          unit: '4',
+          dateRange: { startDate: '2027-04-26' },
+        },
+        { displaySlotNo: 6, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 8, unit: '4' },
       ];
-    } else if (month >= 5 && month <= 7) {
-      // 7th Cycle (Starts 4/26): Im Won-taek moves to 4U as S5!
+    } else if (month === 5 || month === 6) {
+      // 7th Cycle: 3U (4 persons), 4U (5 persons)
+      // 3U: S1(base 9), S2(base 1), S3(base 2), S4(base 3)
+      // 4U: S5(base 4), S6(base 5), S7(base 6), S8(base 7), S9(base 8)
       return [
-        { displaySlotNo: 1, name: '송명관', unit: '3' },
-        { displaySlotNo: 2, name: '이재겸', unit: '3' },
-        { displaySlotNo: 3, name: '손정기', unit: '3' },
-        { displaySlotNo: 4, name: '박경욱', unit: '3' },
-        { displaySlotNo: 5, name: '임원택', unit: '4' },
-        { displaySlotNo: 6, name: '박상현', unit: '4' },
-        { displaySlotNo: 7, name: '권재호', unit: '4' },
-        { displaySlotNo: 8, name: '이근현', unit: '4' },
-        { displaySlotNo: 9, name: '신욱제', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 9, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 4, unit: '4' },
+        { displaySlotNo: 6, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 8, unit: '4' },
       ];
-    } else if (month >= 8 && month <= 10) {
-      // 8th Cycle (Starts 7/19): Shin Uk-je moves to 3U as S1!
+    } else if (month >= 7 && month <= 9) {
+      // 8th Cycle: In official Excel, Shin Uk-je (base 8) is positioned at Row 1 of Unit 3 starting July 1st!
+      // 3U (5 persons): S1(base 8), S2(base 9), S3(base 1), S4(base 2), S5(base 3)
+      // 4U (4 persons): S6(base 4), S7(base 5), S8(base 6), S9(base 7)
       return [
-        { displaySlotNo: 1, name: '신욱제', unit: '3' },
-        { displaySlotNo: 2, name: '송명관', unit: '3' },
-        { displaySlotNo: 3, name: '이재겸', unit: '3' },
-        { displaySlotNo: 4, name: '손정기', unit: '3' },
-        { displaySlotNo: 5, name: '박경욱', unit: '3' },
-        { displaySlotNo: 6, name: '임원택', unit: '4' },
-        { displaySlotNo: 7, name: '박상현', unit: '4' },
-        { displaySlotNo: 8, name: '권재호', unit: '4' },
-        { displaySlotNo: 9, name: '이근현', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 8, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 9, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 6, baseSlotNo: 4, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 7, unit: '4' },
+      ];
+    } else if (month === 10) {
+      // 8th -> 9th Cycle: 10/11 base 3 (박경욱) moves to 4U!
+      // In Excel: Row 109 is Park Gyeong-uk 3U (10/1~10/10, 10/11~31 blank)
+      //           Row 110 is Park Gyeong-uk 4U (10/1~10/10 blank, 10/11~31 work)
+      return [
+        { displaySlotNo: 1, baseSlotNo: 8, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 9, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 2, unit: '3' },
+        {
+          displaySlotNo: 5,
+          baseSlotNo: 3,
+          unit: '3',
+          dateRange: { endDate: '2027-10-10' },
+        },
+        {
+          displaySlotNo: 5,
+          baseSlotNo: 3,
+          unit: '4',
+          dateRange: { startDate: '2027-10-11' },
+        },
+        { displaySlotNo: 6, baseSlotNo: 4, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 7, unit: '4' },
       ];
     } else {
-      // 9th Cycle (Starts 10/11): Park Gyeong-uk moves to 4U as S5!
+      // 9th Cycle (Nov & Dec): 3U (4 persons), 4U (5 persons)
+      // 3U: S1(base 8), S2(base 9), S3(base 1), S4(base 2)
+      // 4U: S5(base 3), S6(base 4), S7(base 5), S8(base 6), S9(base 7)
       return [
-        { displaySlotNo: 1, name: '신욱제', unit: '3' },
-        { displaySlotNo: 2, name: '송명관', unit: '3' },
-        { displaySlotNo: 3, name: '이재겸', unit: '3' },
-        { displaySlotNo: 4, name: '손정기', unit: '3' },
-        { displaySlotNo: 5, name: '박경욱', unit: '4' },
-        { displaySlotNo: 6, name: '임원택', unit: '4' },
-        { displaySlotNo: 7, name: '박상현', unit: '4' },
-        { displaySlotNo: 8, name: '권재호', unit: '4' },
-        { displaySlotNo: 9, name: '이근현', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 8, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 9, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 3, unit: '4' },
+        { displaySlotNo: 6, baseSlotNo: 4, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 7, unit: '4' },
       ];
     }
   }
@@ -154,89 +202,143 @@ export function getRosterConfigForMonth(year: number, month: number): RosterSlot
   if (year === 2026) {
     if (month <= 2) {
       return [
-        { displaySlotNo: 1, name: '박경욱', unit: '3' },
-        { displaySlotNo: 2, name: '임원택', unit: '3' },
-        { displaySlotNo: 3, name: '나상흠', unit: '3' },
-        { displaySlotNo: 4, name: '권재호', unit: '3' },
-        { displaySlotNo: 5, name: '이근현', unit: '4' },
-        { displaySlotNo: 6, name: '신욱제', unit: '4' },
-        { displaySlotNo: 7, name: '송명관', unit: '4' },
-        { displaySlotNo: 8, name: '최창호', unit: '4' },
-        { displaySlotNo: 9, name: '손정기', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 4, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 5, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 6, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 6, baseSlotNo: 8, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 9, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 1, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 2, unit: '4' },
       ];
     } else if (month <= 4) {
       return [
-        { displaySlotNo: 1, name: '손정기', unit: '3' },
-        { displaySlotNo: 2, name: '박경욱', unit: '3' },
-        { displaySlotNo: 3, name: '임원택', unit: '3' },
-        { displaySlotNo: 4, name: '나상흠', unit: '3' },
-        { displaySlotNo: 5, name: '권재호', unit: '3' },
-        { displaySlotNo: 6, name: '이근현', unit: '4' },
-        { displaySlotNo: 7, name: '신욱제', unit: '4' },
-        { displaySlotNo: 8, name: '송명관', unit: '4' },
-        { displaySlotNo: 9, name: '최창호', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 4, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 5, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 6, unit: '3' },
+        { displaySlotNo: 6, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 8, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 9, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 1, unit: '4' },
       ];
     } else if (month <= 7) {
       return [
-        { displaySlotNo: 1, name: '손정기', unit: '3' },
-        { displaySlotNo: 2, name: '박경욱', unit: '3' },
-        { displaySlotNo: 3, name: '임원택', unit: '3' },
-        { displaySlotNo: 4, name: '나상흠', unit: '3' },
-        { displaySlotNo: 5, name: '권재호', unit: '4' },
-        { displaySlotNo: 6, name: '이근현', unit: '4' },
-        { displaySlotNo: 7, name: '신욱제', unit: '4' },
-        { displaySlotNo: 8, name: '송명관', unit: '4' },
-        { displaySlotNo: 9, name: '최창호', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 4, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 5, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 6, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 8, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 9, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 1, unit: '4' },
       ];
     } else if (month <= 10) {
       return [
-        { displaySlotNo: 1, name: '최창호', unit: '3' },
-        { displaySlotNo: 2, name: '손정기', unit: '3' },
-        { displaySlotNo: 3, name: '박경욱', unit: '3' },
-        { displaySlotNo: 4, name: '임원택', unit: '3' },
-        { displaySlotNo: 5, name: '나상흠', unit: '3' },
-        { displaySlotNo: 6, name: '권재호', unit: '4' },
-        { displaySlotNo: 7, name: '이근현', unit: '4' },
-        { displaySlotNo: 8, name: '신욱제', unit: '4' },
-        { displaySlotNo: 9, name: '송명관', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 4, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 5, unit: '3' },
+        { displaySlotNo: 6, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 8, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 9, unit: '4' },
       ];
     } else {
       return [
-        { displaySlotNo: 1, name: '최창호', unit: '3' },
-        { displaySlotNo: 2, name: '손정기', unit: '3' },
-        { displaySlotNo: 3, name: '박경욱', unit: '3' },
-        { displaySlotNo: 4, name: '임원택', unit: '3' },
-        { displaySlotNo: 5, name: '나상흠', unit: '4' },
-        { displaySlotNo: 6, name: '권재호', unit: '4' },
-        { displaySlotNo: 7, name: '이근현', unit: '4' },
-        { displaySlotNo: 8, name: '신욱제', unit: '4' },
-        { displaySlotNo: 9, name: '송명관', unit: '4' },
+        { displaySlotNo: 1, baseSlotNo: 1, unit: '3' },
+        { displaySlotNo: 2, baseSlotNo: 2, unit: '3' },
+        { displaySlotNo: 3, baseSlotNo: 3, unit: '3' },
+        { displaySlotNo: 4, baseSlotNo: 4, unit: '3' },
+        { displaySlotNo: 5, baseSlotNo: 5, unit: '4' },
+        { displaySlotNo: 6, baseSlotNo: 6, unit: '4' },
+        { displaySlotNo: 7, baseSlotNo: 7, unit: '4' },
+        { displaySlotNo: 8, baseSlotNo: 8, unit: '4' },
+        { displaySlotNo: 9, baseSlotNo: 9, unit: '4' },
       ];
     }
   }
 
   // Fallback
   return [
-    { displaySlotNo: 1, name: '정영철', unit: '3' },
-    { displaySlotNo: 2, name: '손정기', unit: '3' },
-    { displaySlotNo: 3, name: '박경욱', unit: '3' },
-    { displaySlotNo: 4, name: '임원택', unit: '3' },
-    { displaySlotNo: 5, name: '박상현', unit: '4' },
-    { displaySlotNo: 6, name: '권재호', unit: '4' },
-    { displaySlotNo: 7, name: '이근현', unit: '4' },
-    { displaySlotNo: 8, name: '신욱제', unit: '4' },
-    { displaySlotNo: 9, name: '송명관', unit: '4' },
+    { displaySlotNo: 1, baseSlotNo: 1, unit: '3' },
+    { displaySlotNo: 2, baseSlotNo: 2, unit: '3' },
+    { displaySlotNo: 3, baseSlotNo: 3, unit: '3' },
+    { displaySlotNo: 4, baseSlotNo: 4, unit: '3' },
+    { displaySlotNo: 5, baseSlotNo: 5, unit: '4' },
+    { displaySlotNo: 6, baseSlotNo: 6, unit: '4' },
+    { displaySlotNo: 7, baseSlotNo: 7, unit: '4' },
+    { displaySlotNo: 8, baseSlotNo: 8, unit: '4' },
+    { displaySlotNo: 9, baseSlotNo: 9, unit: '4' },
   ];
 }
 
 /**
- * Builds dynamic master months from continuous schedule, respecting slotMembers SSOT,
- * 84-day unit rotation (slot shift), and mid-month personnel switches.
+ * Returns exact official Korean statutory holiday & memorial day remarks matching Excel.
+ */
+export function getExcelHolidaysRemark(year: number, month: number): string {
+  if (year === 2027) {
+    switch (month) {
+      case 1:
+        return '○ 1/1: 신정';
+      case 2:
+        return '○ 2/6~2/9: 설날';
+      case 3:
+        return '○ 3/1: 3.1절';
+      case 5:
+        return '○ 5/1: 근로자의날\n○ 5/5: 어린이날\n○ 5/13: 부처님오신날';
+      case 6:
+        return '○ 6/6: 현충일';
+      case 8:
+        return '○ 8/15: 광복절\n○ 8/16: 대체공휴일';
+      case 9:
+        return '○ 9/14~9/16: 추석';
+      case 10:
+        return '○ 10/3: 개천절\n○ 10/5: 대체공휴일\n○ 10/9: 한글날';
+      case 12:
+        return '○ 12/25: 성탄절\n○ 12/27: 대체공휴일';
+      default:
+        return '';
+    }
+  } else if (year === 2026) {
+    switch (month) {
+      case 1:
+        return '○ 1/1: 신정';
+      case 2:
+        return '○ 2/16~2/18: 설날';
+      case 3:
+        return '○ 3/1: 3.1절\n○ 3/2: 대체공휴일';
+      case 5:
+        return '○ 5/5: 어린이날\n○ 5/24: 부처님오신날\n○ 5/25: 대체공휴일';
+      case 6:
+        return '○ 6/6: 현충일';
+      case 8:
+        return '○ 8/15: 광복절\n○ 8/17: 대체공휴일';
+      case 9:
+        return '○ 9/24~9/26: 추석';
+      case 10:
+        return '○ 10/3: 개천절\n○ 10/9: 한글날';
+      case 12:
+        return '○ 12/25: 성탄절';
+      default:
+        return '';
+    }
+  }
+  return '';
+}
+
+/**
+ * Builds dynamic master months from continuous schedule, strictly respecting slotMembers SSOT,
+ * 84-day unit rotation (slot shift), mid-month personnel switches, and Excel-matched rows.
  */
 export function buildDynamicMasterMonths(
   schedule: DaySchedule[],
   year: number,
-  _slotMembers: SlotMemberData[] = DEFAULT_SLOT_MEMBERS,
+  slotMembers: SlotMemberData[] = DEFAULT_SLOT_MEMBERS,
   overrides: Record<string, ShiftCode> = {}
 ): DynamicMasterMonth[] {
   const months: DynamicMasterMonth[] = [];
@@ -255,17 +357,23 @@ export function buildDynamicMasterMonths(
 
     for (const cfg of rosterConfigs) {
       if (cfg.splitWith) {
-        // Split into 2 rows: Before switchDate and After switchDate
-        const personA = cfg.name;
-        const personB = cfg.splitWith.name;
+        // Split into 2 rows: Before switchDate and After switchDate (e.g. 2027-03-08 Slot 1)
         const switchDate = cfg.splitWith.switchDate;
+
+        // Resolve names dynamically from slotMembers SSOT
+        const firstDayStr = `${year}-${monthStr}-01`;
+        const memberBefore = getActiveMemberForSlot(slotMembers, cfg.baseSlotNo, firstDayStr);
+        const memberAfter = getActiveMemberForSlot(slotMembers, cfg.baseSlotNo, switchDate);
+
+        const personA = memberBefore?.name || '정영철';
+        const personB = memberAfter?.name || '이재겸';
 
         // Row 1: Person A (active before switchDate)
         const shiftsA = monthDays.map((d) => {
           if (d.dateStr >= switchDate) {
             return { dateStr: d.dateStr, code: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
           }
-          const s = d.shifts.find((shift) => shift.memberName === personA);
+          const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
           const cellKey = s ? `${d.dateStr}_${s.slotNo}` : '';
           const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : s?.shiftCode || 'X';
           const isOverridden = Boolean(cellKey && overrides[cellKey]);
@@ -284,6 +392,7 @@ export function buildDynamicMasterMonths(
           unitLabel: cfg.unit === '3' ? '3호기' : '4호기',
           name: personA,
           slotNo: cfg.displaySlotNo,
+          originalSlotNo: cfg.baseSlotNo,
           shifts: shiftsA,
           dCount: dCountA,
           aCount: aCountA,
@@ -296,7 +405,7 @@ export function buildDynamicMasterMonths(
           if (d.dateStr < switchDate) {
             return { dateStr: d.dateStr, code: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
           }
-          const s = d.shifts.find((shift) => shift.memberName === personB);
+          const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
           const cellKey = s ? `${d.dateStr}_${s.slotNo}` : '';
           const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : s?.shiftCode || 'X';
           const isOverridden = Boolean(cellKey && overrides[cellKey]);
@@ -315,6 +424,7 @@ export function buildDynamicMasterMonths(
           unitLabel: cfg.unit === '3' ? '3호기' : '4호기',
           name: personB,
           slotNo: cfg.displaySlotNo,
+          originalSlotNo: cfg.baseSlotNo,
           shifts: shiftsB,
           dCount: dCountB,
           aCount: aCountB,
@@ -322,19 +432,31 @@ export function buildDynamicMasterMonths(
           totalWork: dCountB + aCountB + nCountB,
         });
       } else {
-        // Normal single row
-        const memberName = cfg.name;
+        // Normal row or dateRange row (e.g. 4월 임원택, 10월 박경욱)
+        // Resolve member name dynamically from slotMembers SSOT based on active target date
+        const targetDateForName =
+          cfg.dateRange?.startDate ||
+          cfg.dateRange?.endDate ||
+          `${year}-${monthStr}-15`;
+        const activeMember = getActiveMemberForSlot(slotMembers, cfg.baseSlotNo, targetDateForName);
+        const memberName = activeMember?.name || `HP-0${cfg.baseSlotNo}`;
+
         const shifts = monthDays.map((d) => {
-          const s = d.shifts.find((shift) => shift.memberName === memberName);
+          // Check dateRange
+          if (cfg.dateRange) {
+            if (cfg.dateRange.startDate && d.dateStr < cfg.dateRange.startDate) {
+              return { dateStr: d.dateStr, code: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
+            }
+            if (cfg.dateRange.endDate && d.dateStr > cfg.dateRange.endDate) {
+              return { dateStr: d.dateStr, code: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
+            }
+          }
+
+          const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
           const cellKey = s ? `${d.dateStr}_${s.slotNo}` : '';
           const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : s?.shiftCode || 'X';
           const isOverridden = Boolean(cellKey && overrides[cellKey]);
-          return {
-            dateStr: d.dateStr,
-            code: activeCode,
-            isOverridden,
-            slotNo: cfg.displaySlotNo,
-          };
+          return { dateStr: d.dateStr, code: activeCode, isOverridden, slotNo: cfg.displaySlotNo };
         });
 
         let dCount = 0, aCount = 0, nCount = 0;
@@ -349,6 +471,7 @@ export function buildDynamicMasterMonths(
           unitLabel: cfg.unit === '3' ? '3호기' : '4호기',
           name: memberName,
           slotNo: cfg.displaySlotNo,
+          originalSlotNo: cfg.baseSlotNo,
           shifts,
           dCount,
           aCount,
@@ -358,39 +481,7 @@ export function buildDynamicMasterMonths(
       }
     }
 
-    // Milestone remarks reflecting real slotMembers SSOT, holidays & 84-day shifts
-    let remark = '';
-    if (year === 2026) {
-      if (m === 1) remark = '2026년 1차 순환: 3호기 4명 (S3~S6), 4호기 5명 (S7~S9, S1, S2)';
-      else if (m === 2) remark = '[설날 연휴] 2/16(월)~2/18(수) 설날 연휴 (3일간 법정공휴일)\n정상 9인 상시 교대체제 순환 유지';
-      else if (m === 3) remark = '3/2부 84일 2차 순환: 손정기(S2) 4호기->3호기 이동 (3호기 5명, 4호기 4명 체제)';
-      else if (m === 5) remark = '5/25부 84일 3차 순환: 권재호(S6) 3호기->4호기 이동 (3호기 4명, 4호기 5명 체제)';
-      else if (m === 8) remark = '8/17부 84일 4차 순환: 최창호(S1) 4호기->3호기 이동 (3호기 5명, 4호기 4명 체제)';
-      else if (m === 11) remark = '11/9부 84일 5차 순환: 나상흠(S5) 3호기->4호기 이동 (3호기 4명, 4호기 5명 체제)';
-      else remark = '정상 9인 상시 교대체제 순환 유지';
-    } else if (year === 2027) {
-      if (m === 1) {
-        remark = '1/1부 인원 교체 투입: 최창호 후임 정영철(Slot 1), 나상흠 후임 박상현(Slot 5) 정상 9인 상시 교대체제 (3호기 4명, 4호기 5명)';
-      } else if (m === 2) {
-        remark = '[84일 6차 순환] 2/1부 송명관 3호기 진입 -> 3호기 5명(송명관, 정영철, 손정기, 박경욱, 임원택), 4호기 4명(박상현, 권재호, 이근현, 신욱제) 체제 전환 (S1=송명관, S2~S9 재배치)\n[설날 연휴] 2/6(토)~2/8(월) 설날 연휴, 2/9(화) 설날 대체공휴일 (총 4일간 법정공휴일)';
-      } else if (m === 3) {
-        remark = '3/8부 인원 스위치: Slot 2 정영철 -> 이재겸 교체 투입 (정상 9인 상시 교대 연속 유지)';
-      } else if (m === 4) {
-        remark = '4/26부 84일 7차 순환: 임원택(S5) 3호기->4호기 이동 (3호기 4명, 4호기 5명 체제 전환)';
-      } else if (m === 5 || m === 6) {
-        remark = '84일 7차 순환: 3호기 4명, 4호기 5명 정상 순환';
-      } else if (m === 7) {
-        remark = '7/19부 84일 8차 순환: 신욱제(S1) 4호기->3호기 진입 (3호기 5명, 4호기 4명 체제 전환)';
-      } else if (m === 8 || m === 9) {
-        remark = '84일 8차 순환: 3호기 5명, 4호기 4명 정상 순환';
-      } else if (m === 10) {
-        remark = '10/11부 84일 9차 순환: 박경욱(S5) 3호기->4호기 이동 (3호기 4명, 4호기 5명 체제 전환)';
-      } else {
-        remark = '정상 9인 상시 교대체제 순환 유지';
-      }
-    } else {
-      remark = '정상 9인 상시 교대체제 순환 유지';
-    }
+    const remark = getExcelHolidaysRemark(year, m);
 
     months.push({
       month: m,
@@ -406,7 +497,7 @@ export function buildDynamicMasterMonths(
 }
 
 /**
- * Adapter that produces MasterMonth[] compatible with official Excel view (AnnualScheduleView)
+ * Builds dynamic master schedule structure compatible with MasterSchedule
  */
 export function buildDynamicMasterSchedule(
   schedule: DaySchedule[],
@@ -415,15 +506,23 @@ export function buildDynamicMasterSchedule(
   overrides: Record<string, ShiftCode> = {}
 ) {
   const dynamicMonths = buildDynamicMasterMonths(schedule, year, slotMembers, overrides);
+
   return dynamicMonths.map((dm) => ({
     month: dm.month,
+    year: dm.year,
     days: dm.days,
     dows: dm.dows,
-    members: dm.members.map((mem) => ({
-      unit: mem.unit,
-      name: mem.name,
-      slotNo: mem.slotNo,
-      shifts: mem.shifts.map((s) => String(s.code)),
+    members: dm.members.map((m) => ({
+      unit: m.unit,
+      unitLabel: m.unitLabel,
+      name: m.name,
+      slotNo: m.slotNo,
+      originalSlotNo: m.originalSlotNo,
+      shifts: m.shifts.map((s) => s.code as ShiftCode),
+      dCount: m.dCount,
+      aCount: m.aCount,
+      nCount: m.nCount,
+      totalWork: m.totalWork,
     })),
     remark: dm.remark,
   }));

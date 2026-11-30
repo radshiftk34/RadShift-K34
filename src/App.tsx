@@ -129,7 +129,7 @@ export default function App() {
   };
 
   const handleExportExcel = () => {
-    exportScheduleToExcel(schedule2026, schedule2027, year);
+    exportScheduleToExcel(schedule2026, schedule2027, year, slotMembers, overrides);
   };
 
   // Auto-redirect if current activeTab is L3 only and role changes to non-L3
