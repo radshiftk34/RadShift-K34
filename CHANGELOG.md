@@ -1,6 +1,9 @@
 # Changelog
 
 
+## [1.5.20] - 2026-12-08
+### Release v1.5.20
+
 ## [1.2.0] - 2026-11-25
 ### Full UI Implementation & One-Step Diagnostic Test Suite
 
