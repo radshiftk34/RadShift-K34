@@ -5,7 +5,9 @@
 # - Vite 개발 서버 시작 (cmd.exe /c npm run dev)
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$projectRoot = Resolve-Path "$scriptDir\.."
+$rawRoot = (Resolve-Path "$scriptDir\..").Path
+$realRoot = node -e "console.log(require('fs').realpathSync(process.argv[1]))" "$rawRoot" 2>$null
+$projectRoot = if ($realRoot) { $realRoot.Trim() } else { $rawRoot }
 Set-Location $projectRoot
 
 $port = 5173

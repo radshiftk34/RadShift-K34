@@ -1,7 +1,22 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = 'https://wpqzpytpmlmuvgreqsuf.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_jMBs4-_HdbKoM4vLBUJzww_x3H9-gdS';
+// Load credentials from .env (never hardcode dead/private URLs)
+const envPath = path.resolve(process.cwd(), '.env');
+const envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+const urlRaw =
+  process.env.VITE_SUPABASE_URL ||
+  (envText.match(/^VITE_SUPABASE_URL=(.+)$/m)?.[1] || '').trim();
+const SUPABASE_URL = urlRaw.replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '');
+const SUPABASE_ANON_KEY =
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  (envText.match(/^VITE_SUPABASE_ANON_KEY=(.+)$/m)?.[1] || '').trim();
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY || SUPABASE_URL.includes('your-project-id')) {
+  console.error('❌ .env 파일에 유효한 VITE_SUPABASE_URL 및 VITE_SUPABASE_ANON_KEY를 설정해주세요.');
+  process.exit(1);
+}
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 

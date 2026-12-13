@@ -63,27 +63,27 @@ export function getExcelBadgeStyle(code: string): string {
   switch (c) {
     case '3D':
     case '4D':
-      return 'bg-[#fde2cb] text-[#8a3800] border-[#f9cb9c] font-bold shadow-xs';
+      return 'bg-orange-200/90 text-orange-950 border-orange-400 font-extrabold shadow-sm';
     case '3D*':
     case '4D*':
-      return 'bg-[#fef3c7] text-[#92400e] border-[#fde68a] font-bold shadow-xs';
+      return 'bg-yellow-200 text-yellow-950 border-yellow-500 font-extrabold shadow-sm';
     case '일근':
-      return 'bg-[#d1fae5] text-[#065f46] border-[#a7f3d0] font-bold shadow-xs';
+      return 'bg-emerald-100 text-emerald-950 border-emerald-400 font-extrabold shadow-sm';
     case 'D':
-      return 'bg-[#e0f2fe] text-[#0369a1] border-[#bae6fd] font-bold';
+      return 'bg-sky-100 text-sky-900 border-sky-400 font-extrabold';
     case 'A':
-      return 'bg-[#fef9c3] text-[#854d0e] border-[#fef08a] font-bold';
+      return 'bg-amber-100 text-amber-950 border-amber-400 font-extrabold';
     case 'N':
     case '3N':
-      return 'bg-[#f3e8ff] text-[#6b21a8] border-[#e9d5ff] font-bold';
+      return 'bg-purple-100 text-purple-950 border-purple-400 font-extrabold';
     case 'X':
-      return 'bg-slate-50 text-slate-400 border-slate-200';
+      return 'bg-slate-100 text-slate-600 border-slate-300 font-semibold';
     case '연차':
     case '대근':
-      return 'bg-rose-100 text-rose-800 border-rose-300 font-bold';
+      return 'bg-rose-100 text-rose-900 border-rose-400 font-extrabold';
     case '':
       return 'bg-transparent text-transparent border-transparent';
     default:
-      return 'bg-slate-100 text-slate-700 border-slate-200';
+      return 'bg-slate-100 text-slate-800 border-slate-300 font-bold';
   }
 }

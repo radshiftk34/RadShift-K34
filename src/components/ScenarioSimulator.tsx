@@ -109,58 +109,58 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
   const [activeTab, setActiveTab] = useState<'queue' | 'diff' | 'stats' | 'timeline'>('queue');
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Top Banner */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
-          <div className="w-12 h-12 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-600">
-            <Sliders className="w-6 h-6" />
+      <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-start sm:items-center space-x-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-600 shrink-0">
+            <Sliders className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-              범용 관리자 시나리오 시뮬레이터 (General Scenario Simulator)
-              <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-purple-100 text-purple-800">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span>범용 관리자 시나리오 시뮬레이터</span>
+              <span className="px-2.5 py-0.5 text-[11px] sm:text-xs font-bold rounded-full bg-purple-100 text-purple-800 shrink-0">
                 9칸 원형 큐 & 84일 회전
               </span>
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
               인원 변동(임피/전보/휴직), 8+1 지원조 투입, 84일 호기 이동 및 신규 복원 시나리오를 가상 시뮬레이션하고 3대 불변식을 검증합니다.
             </p>
           </div>
         </div>
 
         {/* 3 Invariants Real-time Validation Badges */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>일일 커버리지 오류 {simulationResult.validation.coverageErrorsCount}건</span>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-[11px] sm:text-xs font-bold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>커버리지 오류 {simulationResult.validation.coverageErrorsCount}건</span>
           </div>
-          <div className="px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 text-xs font-bold flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-blue-600" />
-            <span>최대 연속근무 {simulationResult.validation.maxConsecutiveDays}일 (3일 이하)</span>
+          <div className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 text-[11px] sm:text-xs font-bold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>최대 연속 {simulationResult.validation.maxConsecutiveDays}일</span>
           </div>
-          <div className="px-3 py-1.5 rounded-xl border border-purple-200 bg-purple-50 text-purple-800 text-xs font-bold flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-purple-600" />
-            <span>역순환(Quick Return) {simulationResult.validation.quickReturnsCount}건</span>
+          <div className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-purple-200 bg-purple-50 text-purple-800 text-[11px] sm:text-xs font-bold flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-purple-600 shrink-0" />
+            <span>역순환 {simulationResult.validation.quickReturnsCount}건</span>
           </div>
         </div>
       </div>
 
       {/* Simulator 5 Parameters Input Panel */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+      <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200">
         <div className="flex items-center space-x-2 pb-3 mb-4 border-b border-slate-100">
           <Filter className="w-4 h-4 text-brand-600" />
           <h3 className="font-extrabold text-slate-900 text-sm">시뮬레이션 5대 파라미터 설정</h3>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           {/* 1. Mode */}
           <div>
             <label className="font-bold text-slate-700 block mb-1">1. 쉬프트 운영 모드</label>
             <select
               value={mode}
               onChange={(e) => setMode(e.target.value as any)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-brand-500"
+              className="w-full min-h-[40px] sm:min-h-0 bg-slate-50 border border-slate-200 rounded-lg p-2 font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-brand-500"
             >
               <option value="EIGHT_PLUS_DAYTIME">8+1 방안부 일근지원 모드</option>
               <option value="NORMAL_9">9인 정상 연속운영 모드</option>
@@ -170,19 +170,19 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
           {/* 2. Target Period */}
           <div>
             <label className="font-bold text-slate-700 block mb-1">2. 체제 변경 기간 (시작 ~ 종료)</label>
-            <div className="flex items-center space-x-1">
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1">
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[11px]"
+                className="w-full min-w-0 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[11px]"
               />
               <span className="text-slate-400">~</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[11px]"
+                className="w-full min-w-0 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[11px]"
               />
             </div>
           </div>
@@ -190,25 +190,25 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
           {/* 3. Support Details (if 8+1) */}
           <div>
             <label className="font-bold text-slate-700 block mb-1">3. 방안부 지원인력 및 기간</label>
-            <div className="flex items-center space-x-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               <input
                 type="text"
                 value={supportName}
                 onChange={(e) => setSupportName(e.target.value)}
                 placeholder="지원자명"
-                className="w-1/3 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-semibold text-xs"
+                className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-semibold text-xs"
               />
               <input
                 type="date"
                 value={supportStart}
                 onChange={(e) => setSupportStart(e.target.value)}
-                className="w-1/3 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[10px]"
+                className="w-full min-w-0 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[10px]"
               />
               <input
                 type="date"
                 value={supportEnd}
                 onChange={(e) => setSupportEnd(e.target.value)}
-                className="w-1/3 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[10px]"
+                className="w-full min-w-0 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[10px]"
               />
             </div>
           </div>
@@ -216,13 +216,13 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
           {/* 4. Temp Cover & Restore */}
           <div>
             <label className="font-bold text-slate-700 block mb-1">4. 임시 대체자 & 9인 복원일</label>
-            <div className="flex items-center space-x-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               <select
                 value={coveringSlot}
                 onChange={(e) => setCoveringSlot(Number(e.target.value))}
-                className="w-1/2 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-semibold text-xs"
+                className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-semibold text-xs"
               >
-                <option value={8}>Slot 8 (신욱제 - 1순위 추천)</option>
+                <option value={8}>Slot 8 (신욱제 - 1순위)</option>
                 <option value={7}>Slot 7 (이근현)</option>
                 <option value={9}>Slot 9 (송명관)</option>
               </select>
@@ -230,21 +230,21 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
                 type="date"
                 value={restoreDate}
                 onChange={(e) => setRestoreDate(e.target.value)}
-                className="w-1/2 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[11px]"
+                className="w-full min-w-0 bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-mono text-[11px]"
               />
             </div>
           </div>
         </div>
 
         {/* Toggles */}
-        <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between text-xs">
-          <div className="flex items-center space-x-6">
+        <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-6">
             <label className="flex items-center space-x-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={enforce84dShift}
                 onChange={(e) => setEnforce84dShift(e.target.checked)}
-                className="rounded text-brand-600 focus:ring-brand-500"
+                className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 shrink-0"
               />
               <span className="font-bold text-slate-700">84일 원형 큐 순환 시프트 (rotateRight 1) 적용</span>
             </label>
@@ -253,9 +253,9 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
                 type="checkbox"
                 checked={autoHolidays}
                 onChange={(e) => setAutoHolidays(e.target.checked)}
-                className="rounded text-brand-600 focus:ring-brand-500"
+                className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 shrink-0"
               />
-              <span className="font-bold text-slate-700">법정공휴일/대체공휴일 DB 자동 반영 (주말지원 휴무)</span>
+              <span className="font-bold text-slate-700">법정공휴일/대체공휴일 DB 자동 반영</span>
             </label>
           </div>
 
@@ -266,34 +266,38 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
       </div>
 
       {/* Sub Navigation */}
-      <div className="flex items-center space-x-2 border-b border-slate-200 pb-2 text-xs font-bold">
+      <div className="flex items-center space-x-2 border-b border-slate-200 pb-2 text-xs font-bold overflow-x-auto no-scrollbar">
         <button
+          type="button"
           onClick={() => setActiveTab('queue')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
+          className={`px-3 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'queue' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          🔄 9칸 원형 큐(Circular Queue) 시각화
+          🔄 9칸 원형 큐 시각화
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('diff')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
+          className={`px-3 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'diff' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          🔍 근무표 변경 비교 (Diff {simulationResult.diffs.length}건)
+          🔍 변경 비교 (Diff {simulationResult.diffs.length}건)
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('stats')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
+          className={`px-3 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'stats' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          📊 개인별 근무일수 및 크레딧 변동 표
+          📊 근무일수·크레딧 변동
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('timeline')}
-          className={`px-3 py-1.5 rounded-lg transition-colors ${
+          className={`px-3 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'timeline' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -341,7 +345,7 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
           </div>
 
           {/* Queue Slots Visualizer */}
-          <div className="grid grid-cols-1 md:grid-cols-9 gap-2">
+          <div className="grid grid-cols-3 lg:grid-cols-9 gap-2">
             {activeQueue.map((name, idx) => {
               const isUnit3 = idx < 4;
               const isFloat = idx === 8;
@@ -402,8 +406,8 @@ export const ScenarioSimulator: React.FC<ScenarioSimulatorProps> = ({
             </span>
           </div>
 
-          <div className="max-h-96 overflow-y-auto">
-            <table className="w-full text-left text-xs text-slate-700">
+          <div className="max-h-96 overflow-auto touch-pan-x-y">
+            <table className="min-w-[600px] w-full text-left text-xs text-slate-700">
               <thead className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 border-b">
                 <tr>
                   <th className="py-2.5 px-4">일자</th>

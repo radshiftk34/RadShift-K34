@@ -17,7 +17,6 @@ import {
   TrendingUp,
   Clock,
   Sparkles,
-  Calendar,
   AlertTriangle,
 } from 'lucide-react';
 
@@ -112,13 +111,13 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
       : currentMonths.filter((m: any) => m.month === selectedMonthTab);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* 1. Official Banner (matching Excel Header) */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-5 shadow-lg border border-slate-700">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center space-x-2">
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-400 text-slate-950 flex items-center space-x-1">
+      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-lg border border-slate-700">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-bold bg-teal-400 text-slate-950 flex items-center space-x-1 shrink-0">
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>엑셀 공식 양식 원본</span>
               </span>
@@ -126,125 +125,107 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                 고리 3,4호기 HP 교대근무 84일 9칸 원형 큐 ({selectedYear}년도)
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white mt-1">
+            <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white mt-1.5">
               {currentData.title}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-4xl">
+            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-4xl leading-relaxed">
               {currentData.subtitle}
             </p>
           </div>
 
           {/* Action Buttons & Year Selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Year Navigator (Left / Right Arrows & Year Indicator) */}
-            <div className="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-600/80 space-x-1">
-              <button
-                onClick={() => handleYearToggle(Math.max(2026, selectedYear - 1) as 2026 | 2027)}
-                disabled={selectedYear <= 2026}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-                title="이전 연도 (2026년)"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <div className="flex items-center px-2 py-0.5 font-black text-sm text-white">
-                <Calendar className="w-3.5 h-3.5 mr-1.5 text-teal-400" />
-                <span>{selectedYear}년도</span>
-              </div>
-              <button
-                onClick={() => handleYearToggle(Math.min(2027, selectedYear + 1) as 2026 | 2027)}
-                disabled={selectedYear >= 2027}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-                title="다음 연도 (2027년)"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {/* Quick Year Switcher Pills */}
             <div className="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-600/80">
               <button
+                type="button"
                 onClick={() => handleYearToggle(2026)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-black transition-all whitespace-nowrap ${
                   selectedYear === 2026
                     ? 'bg-teal-500 text-slate-950 shadow-sm'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                2026년 (9인 정상)
+                2026년 (9인)
               </button>
               <button
+                type="button"
                 onClick={() => handleYearToggle(2027)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-black transition-all whitespace-nowrap ${
                   selectedYear === 2027
                     ? 'bg-brand-500 text-white shadow-sm'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                2027년 (정상 9인)
+                2027년 (9인)
               </button>
             </div>
 
             <button
+              type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center space-x-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-600 transition-colors"
+              className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-600 transition-colors"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>인쇄</span>
             </button>
             <button
+              type="button"
               onClick={onExportExcel}
-              className="inline-flex items-center space-x-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-all hover:scale-105"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center space-x-1.5 px-3.5 sm:px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-all"
             >
-              <Download className="w-4 h-4" />
-              <span>엑셀(.xlsx) 원본 다운로드</span>
+              <Download className="w-4 h-4 shrink-0" />
+              <span>엑셀(.xlsx) 다운로드</span>
             </button>
           </div>
         </div>
 
         {/* Color Legend Bar */}
-        <div className="mt-4 pt-3 border-t border-slate-700/80 flex flex-wrap items-center gap-2 text-xs">
+        <div className="mt-3 sm:mt-4 pt-3 border-t border-slate-700/80 flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
           <span className="text-slate-300 font-bold mr-1 flex items-center">
             <Sparkles className="w-3.5 h-3.5 mr-1 text-amber-300" />
-            근무 형태 범례:
+            범례:
           </span>
-          <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-[#fde2cb] text-[#8a3800] border-[#f9cb9c]">
-            [주황 3D/4D] 통상Day
+          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#fde2cb] text-[#8a3800] border-[#f9cb9c]">
+            3D/4D 통상Day
           </span>
           {selectedYear === 2027 && (
             <>
-              <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-[#fef3c7] text-[#92400e] border-[#fde68a]">
-                [노랑 3D*/4D*] 평일스왑
+              <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#fef3c7] text-[#92400e] border-[#fde68a]">
+                3D*/4D* 스왑
               </span>
-              <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-[#d1fae5] text-[#065f46] border-[#a7f3d0]">
-                [민트 일근] 방안부일근
+              <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#d1fae5] text-[#065f46] border-[#a7f3d0]">
+                일근 방안부
               </span>
             </>
           )}
-          <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-[#e0f2fe] text-[#0369a1] border-[#bae6fd]">
-            [파랑 D] 주간/자체주간
+          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#e0f2fe] text-[#0369a1] border-[#bae6fd]">
+            D 주간
           </span>
-          <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-[#fef9c3] text-[#854d0e] border-[#fef08a]">
-            [황갈색 A] 오후
+          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#fef9c3] text-[#854d0e] border-[#fef08a]">
+            A 오후
           </span>
-          <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-[#f3e8ff] text-[#6b21a8] border-[#e9d5ff]">
-            [보라 N/3N] 야간
+          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#f3e8ff] text-[#6b21a8] border-[#e9d5ff]">
+            N/3N 야간
           </span>
-          <span className="px-2 py-0.5 rounded border text-[11px] font-bold bg-slate-100 text-slate-500 border-slate-300">
-            [연두 X] 대체휴무
+          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-slate-100 text-slate-500 border-slate-300">
+            X 휴무
           </span>
         </div>
       </div>
 
-      {/* Month Navigation Pills */}
-      <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center space-x-2 overflow-x-auto pb-1 sm:pb-0">
+      {/* Month Navigation Pills (horizontally scrollable without shrinking on mobile) */}
+      <div className="bg-white p-2.5 sm:p-3 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-center space-x-1.5 sm:space-x-2 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
           {/* Year Step Buttons */}
-          <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
             <button
+              type="button"
               onClick={() => handleYearToggle(Math.max(2026, selectedYear - 1) as 2026 | 2027)}
               disabled={selectedYear <= 2026}
               className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200 disabled:opacity-30 disabled:pointer-events-none transition-colors"
               title="이전 연도 (2026년)"
+              aria-label="이전 연도"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
@@ -252,32 +233,36 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
               {selectedYear}년
             </span>
             <button
+              type="button"
               onClick={() => handleYearToggle(Math.min(2027, selectedYear + 1) as 2026 | 2027)}
               disabled={selectedYear >= 2027}
               className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200 disabled:opacity-30 disabled:pointer-events-none transition-colors"
               title="다음 연도 (2027년)"
+              aria-label="다음 연도"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="h-4 w-px bg-slate-300 mx-1" />
+          <div className="h-4 w-px bg-slate-300 mx-0.5 shrink-0" />
 
           <button
+            type="button"
             onClick={() => setSelectedMonthTab('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               selectedMonthTab === 'ALL'
                 ? 'bg-slate-900 text-white shadow-sm'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            1~12월 전체 연속 보기
+            전체(1~12월)
           </button>
           {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => (
             <button
+              type="button"
               key={m}
               onClick={() => setSelectedMonthTab(m)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 selectedMonthTab === m
                   ? selectedYear === 2026
                     ? 'bg-teal-600 text-white shadow-sm'
@@ -290,9 +275,9 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
           ))}
         </div>
 
-        <div className="text-xs text-slate-500 font-medium">
+        <div className="text-[11px] sm:text-xs text-slate-500 font-medium shrink-0">
           {selectedMonthTab === 'ALL'
-            ? `${selectedYear}년 전체 12개월 매트릭스 렌더링 중`
+            ? `${selectedYear}년 전체 12개월 매트릭스`
             : `${selectedYear}년 ${selectedMonthTab}월 단독 보기`}
         </div>
       </div>
@@ -360,15 +345,20 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
               </div>
 
               {/* Table Container */}
-              <div className="overflow-x-auto">
+              <div
+                className="overflow-x-auto touch-pan-x-y"
+                role="region"
+                tabIndex={0}
+                aria-label={`${selectedYear}년 ${m.month}월 교대근무표`}
+              >
                 <table className="w-full text-xs divide-y divide-slate-200 border-collapse table-auto">
                   <thead>
                     {/* Row 1: Day numbers */}
                     <tr className="bg-[#ccfbf1]/50 text-slate-800">
-                      <th className="px-1.5 py-1.5 text-center font-bold w-14 min-w-[54px] whitespace-nowrap border-r border-slate-300">
+                      <th className="sticky left-0 z-20 bg-[#ccfbf1] px-1.5 py-1.5 text-center font-bold w-[52px] min-w-[52px] whitespace-nowrap border-r border-slate-300">
                         호기
                       </th>
-                      <th className="px-2 py-1.5 text-left font-bold w-16 sm:w-20 min-w-[62px] whitespace-nowrap border-r border-slate-300">
+                      <th className="sticky left-[52px] z-20 bg-[#ccfbf1] px-2 py-1.5 text-left font-bold w-16 sm:w-20 min-w-[66px] whitespace-nowrap border-r border-slate-300 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]">
                         성명
                       </th>
                       {m.days.map((dayNum: number, idx: number) => {
@@ -384,7 +374,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                           <th
                             key={dayNum}
                             title={holName || undefined}
-                            className={`px-0.5 py-1 text-center font-extrabold w-7 min-w-[24px] max-w-[28px] border-r border-slate-200 ${
+                            className={`px-0.5 py-1 text-center font-extrabold w-7 min-w-[26px] max-w-[28px] border-r border-slate-200 ${
                               isHol || isSunday
                                 ? 'bg-red-100/70 text-red-700'
                                 : isWeekend
@@ -403,10 +393,10 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
 
                     {/* Row 2: Days of Week */}
                     <tr className="bg-[#ccfbf1]/30 text-slate-700 border-b border-slate-300">
-                      <th className="px-1.5 py-1 text-center font-semibold text-[11px] w-14 min-w-[54px] whitespace-nowrap border-r border-slate-300">
+                      <th className="sticky left-0 z-20 bg-[#e6fef9] px-1.5 py-1 text-center font-semibold text-[11px] w-[52px] min-w-[52px] whitespace-nowrap border-r border-slate-300">
                         -
                       </th>
-                      <th className="px-2 py-1 text-left font-semibold text-[11px] w-16 sm:w-20 min-w-[62px] whitespace-nowrap border-r border-slate-300">
+                      <th className="sticky left-[52px] z-20 bg-[#e6fef9] px-2 py-1 text-left font-semibold text-[11px] w-16 sm:w-20 min-w-[66px] whitespace-nowrap border-r border-slate-300 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]">
                         요일
                       </th>
                       {m.dows.map((dow: string, idx: number) => {
@@ -479,8 +469,8 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                           key={`${resolvedMemberName}_${mem.unit}_${memIdx}`}
                           className="hover:bg-slate-50/70 transition-colors"
                         >
-                          {/* Unit Cell */}
-                          <td className="px-1.5 py-1 text-center font-bold border-r border-slate-200 whitespace-nowrap w-14 min-w-[54px]">
+                          {/* Unit Cell (Sticky) */}
+                          <td className="sticky left-0 z-10 bg-white px-1.5 py-1 text-center font-bold border-r border-slate-200 whitespace-nowrap w-[52px] min-w-[52px]">
                             <span
                               className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] sm:text-[11px] font-black border ${unitBadgeStyle}`}
                             >
@@ -488,8 +478,8 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                             </span>
                           </td>
 
-                          {/* Name Cell */}
-                          <td className="px-2 py-1 font-bold text-slate-900 border-r border-slate-200 whitespace-nowrap w-16 sm:w-20 min-w-[62px]">
+                          {/* Name Cell (Sticky) */}
+                          <td className="sticky left-[52px] z-10 bg-white px-2 py-1 font-bold text-slate-900 border-r border-slate-200 whitespace-nowrap w-16 sm:w-20 min-w-[66px] shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]">
                             <div className="flex items-center space-x-1 whitespace-nowrap">
                               <span className="text-xs font-bold tracking-tight">{displayName}</span>
                               {mem.slotNo && (

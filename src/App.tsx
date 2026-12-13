@@ -1,15 +1,24 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { ShiftEngine } from './engine/shiftEngine';
 import { ShiftCode } from './engine/types';
-import { UserRole } from './services/supabaseClient';
+import { CoreShift, WorkRecord } from './engine/reliefEngine';
+import { UserRole, supabase, isSupabaseConfigured } from './services/supabaseClient';
+import {
+  AuthSessionState,
+  INITIAL_AUTH_STATE,
+  fetchCurrentAuthSession,
+  signOutAndWipe,
+} from './services/authService';
 import { Header } from './components/Header';
 import { TodayDashboard } from './components/TodayDashboard';
 import { MonthlyMatrix } from './components/MonthlyMatrix';
 import { AnnualScheduleView } from './components/AnnualScheduleView';
 import { LeaveReliefModal } from './components/LeaveReliefModal';
+import { DcStrategyOptimizer } from './components/DcStrategyOptimizer';
 import { ScenarioSimulator } from './components/ScenarioSimulator';
 import { TelegramBotSimulator } from './components/TelegramBotSimulator';
 import { SlotMemberAdmin } from './components/SlotMemberAdmin';
+import { UserManagementAdmin } from './components/UserManagementAdmin';
 import { BanganSupportAdmin } from './components/BanganSupportAdmin';
 import { OneStepTestModule } from './components/OneStepTestModule';
 import { AuthModal } from './components/AuthModal';
@@ -23,6 +32,12 @@ import {
   saveRemoteOverride,
   fetchRemoteSlots,
 } from './services/dbSyncService';
+import {
+  loadLocalWorkRecords,
+  saveLocalWorkRecords,
+  fetchRemoteWorkRecords,
+  mergeWorkRecords,
+} from './services/workRecordsService';
 import {
   SlotMemberData,
   DEFAULT_SLOT_MEMBERS,
@@ -60,12 +75,80 @@ export default function App() {
   const [year, setYear] = useState<number>(defaultYear);
   const [activeTab, setActiveTab] = useState<string>('matrix');
   const [currentRole, setCurrentRole] = useState<UserRole>('L3_ADMIN');
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true); // Pre-authenticated for review
+  const [authSession, setAuthSession] = useState<AuthSessionState>(INITIAL_AUTH_STATE);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [anonymize, setAnonymize] = useState<boolean>(false);
   const [overrides, setOverrides] = useState<Record<string, ShiftCode>>({});
+  const [workRecords, setWorkRecords] = useState<WorkRecord[]>(() => loadLocalWorkRecords());
   const [isVersionModalOpen, setIsVersionModalOpen] = useState<boolean>(false);
   const [isDbConnected, setIsDbConnected] = useState<boolean>(false);
   const [isDbModalOpen, setIsDbModalOpen] = useState<boolean>(false);
+
+  const handleWorkRecordsChange = useCallback((nextRecords: WorkRecord[]) => {
+    setWorkRecords(nextRecords);
+    saveLocalWorkRecords(nextRecords);
+  }, []);
+
+  const syncApprovedWorkRecords = useCallback((approved: boolean) => {
+    if (!approved) return;
+    fetchRemoteWorkRecords().then((remoteRecords) => {
+      if (remoteRecords && remoteRecords.length > 0) {
+        setWorkRecords((prev) => {
+          const merged = mergeWorkRecords(prev, remoteRecords);
+          saveLocalWorkRecords(merged);
+          return merged;
+        });
+      }
+    });
+  }, []);
+
+  const handleAuthUpdated = useCallback(
+    (nextSession: AuthSessionState) => {
+      setAuthSession(nextSession);
+      if (nextSession.isAuthenticated && nextSession.isApproved && nextSession.profile) {
+        setCurrentRole(nextSession.profile.role);
+        syncApprovedWorkRecords(true);
+      }
+    },
+    [syncApprovedWorkRecords]
+  );
+
+  const handleLogoutAndWipe = useCallback(async () => {
+    await signOutAndWipe();
+    setAuthSession({
+      isAuthenticated: false,
+      isApproved: false,
+      userId: null,
+      email: null,
+      profile: null,
+      isLoading: false,
+    });
+    setWorkRecords([]);
+    setAnonymize(true);
+  }, []);
+
+  // Subscribe to real Supabase Auth state (Zero-Trust RLS integration)
+  useEffect(() => {
+    let active = true;
+    fetchCurrentAuthSession().then((session) => {
+      if (active) handleAuthUpdated(session);
+    });
+
+    if (!isSupabaseConfigured) return () => { active = false; };
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, _session) => {
+      fetchCurrentAuthSession().then((next) => {
+        if (active) handleAuthUpdated(next);
+      });
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [handleAuthUpdated]);
 
   // Initial DB connection & sync
   const refreshRemoteData = useCallback(() => {
@@ -84,9 +167,13 @@ export default function App() {
             setSlotMembers(remoteSlots);
           }
         });
+        // 3. Work Records History Ledger (ONLY when authenticated & approved — Zero-Trust RLS)
+        if (authSession.isApproved) {
+          syncApprovedWorkRecords(true);
+        }
       }
     });
-  }, []);
+  }, [authSession.isApproved, syncApprovedWorkRecords]);
 
   useEffect(() => {
     refreshRemoteData();
@@ -112,20 +199,81 @@ export default function App() {
     targetDate: string,
     requesterSlot: number,
     reliefSlot: number,
-    _reason: string
+    _reason: string,
+    meta?: {
+      leaveType: string;
+      targetShift: CoreShift;
+      compType: 'OT_PAY' | 'SWAP_CREDIT';
+    }
   ) => {
-    // Override requester with '연차' (X) and relief with D/A/N
     const requesterKey = `${targetDate}_${requesterSlot}`;
     const reliefKey = `${targetDate}_${reliefSlot}`;
-    const day = activeSchedule.find((d) => d.dateStr === targetDate);
+    const day = fullSchedule.find((d) => d.dateStr === targetDate);
     const reqShift = day?.shifts.find((s) => s.slotNo === requesterSlot);
-    const origCode = reqShift?.shiftCode || 'D';
+    const relShift = day?.shifts.find((s) => s.slotNo === reliefSlot);
+    const origCode = (meta?.targetShift || reqShift?.shiftCode || 'D') as ShiftCode;
+    const targetShiftCore: CoreShift = meta?.targetShift || (origCode === 'A' ? 'A' : origCode === 'N' ? 'N' : 'D');
+    const reqUnitNo: 3 | 4 = reqShift?.unit === '3U' ? 3 : reqShift?.unit === '4U' ? 4 : requesterSlot <= 4 ? 3 : 4;
+    const relUnitNo: 3 | 4 = relShift?.unit === '3U' ? 3 : relShift?.unit === '4U' ? 4 : reliefSlot <= 4 ? 3 : 4;
+    const dowStr = day ? ['일', '월', '화', '수', '목', '금', '토'][day.dayOfWeek] : '';
+    const timeRange =
+      targetShiftCore === 'N'
+        ? '00:00~08:00'
+        : targetShiftCore === 'A'
+        ? '16:00~24:00'
+        : '08:00~16:00';
 
     setOverrides((prev) => ({
       ...prev,
       [requesterKey]: '연차' as ShiftCode,
       [reliefKey]: origCode,
     }));
+
+    // Record both LEAVE & RELIEF entries in unified workRecords ledger
+    const newRecords: WorkRecord[] = [
+      {
+        id: `leave-${targetDate}-S${requesterSlot}-${Date.now()}`,
+        date: targetDate,
+        weekday: dowStr,
+        worker_name: reqShift?.memberName || `Slot ${requesterSlot}`,
+        slot_no: requesterSlot,
+        record_type: 'LEAVE',
+        sub_type: meta?.leaveType || '연차휴가',
+        time_range: null,
+        relief_shift: null,
+        own_scheduled_shift: reqShift?.shiftCode || targetShiftCore,
+        unit_no: reqUnitNo,
+        cycle_phase: reqShift?.phase ?? null,
+        matched_counterpart: relShift?.memberName || `Slot ${reliefSlot}`,
+        same_unit_match: reqUnitNo === relUnitNo,
+        comp_type: meta?.compType || 'OT_PAY',
+        status: 'APPROVED',
+      },
+      {
+        id: `relief-${targetDate}-S${reliefSlot}-${targetShiftCore}-${Date.now()}`,
+        date: targetDate,
+        weekday: dowStr,
+        worker_name: relShift?.memberName || `Slot ${reliefSlot}`,
+        slot_no: reliefSlot,
+        record_type: 'RELIEF',
+        sub_type: '대근/특근',
+        time_range: timeRange,
+        relief_shift: targetShiftCore,
+        own_scheduled_shift: relShift?.shiftCode || 'X',
+        unit_no: reqUnitNo,
+        cycle_phase: relShift?.phase ?? null,
+        matched_counterpart: reqShift?.memberName || `Slot ${requesterSlot}`,
+        same_unit_match: reqUnitNo === relUnitNo,
+        comp_type: meta?.compType || 'OT_PAY',
+        status: 'APPROVED',
+      },
+    ];
+
+    setWorkRecords((prev) => {
+      const merged = mergeWorkRecords(prev, newRecords);
+      saveLocalWorkRecords(merged);
+      return merged;
+    });
   };
 
   const handleExportExcel = () => {
@@ -134,7 +282,7 @@ export default function App() {
 
   // Auto-redirect if current activeTab is L3 only and role changes to non-L3
   useEffect(() => {
-    if (activeTab === 'onestep-test' && currentRole !== 'L3_ADMIN') {
+    if ((activeTab === 'onestep-test' || activeTab === 'users') && currentRole !== 'L3_ADMIN') {
       setActiveTab('matrix');
     }
   }, [activeTab, currentRole]);
@@ -154,15 +302,19 @@ export default function App() {
         onOpenVersionModal={() => setIsVersionModalOpen(true)}
         isDbConnected={isDbConnected}
         onOpenDbModal={() => setIsDbModalOpen(true)}
+        isAuthenticated={authSession.isAuthenticated}
+        isApproved={authSession.isApproved}
+        onOpenAuthModal={() => setIsAuthModalOpen(true)}
       />
 
       {/* Main Body */}
-      <main className="flex-1 max-w-[1780px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 max-w-[1780px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6">
         {activeTab === 'matrix' && (
           <MonthlyMatrix
             schedule={activeSchedule}
             year={year}
             currentRole={currentRole}
+            currentUserSlotNo={authSession.profile?.slotNo}
             anonymize={anonymize}
             overrides={overrides}
             onApplyOverride={handleApplyOverride}
@@ -170,6 +322,7 @@ export default function App() {
             onYearChange={setYear}
             onOpenAnnualView={() => setActiveTab('annual')}
             slotMembers={slotMembers}
+            workRecords={workRecords}
           />
         )}
 
@@ -194,6 +347,9 @@ export default function App() {
             onOpenBanganTab={() => setActiveTab('bangan')}
             overrides={overrides}
             slotMembers={slotMembers}
+            workRecords={workRecords}
+            currentRole={currentRole}
+            currentUserSlotNo={authSession.profile?.slotNo}
           />
         )}
 
@@ -202,6 +358,8 @@ export default function App() {
             schedule={fullSchedule}
             anonymize={anonymize}
             currentRole={currentRole}
+            authSession={authSession}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
             onApplyRelief={handleApplyRelief}
             overrides={overrides}
             onCancelOverride={(overrideKey) => {
@@ -211,6 +369,18 @@ export default function App() {
                 return next;
               });
             }}
+            workRecords={workRecords}
+            onWorkRecordsChange={handleWorkRecordsChange}
+          />
+        )}
+
+        {activeTab === 'dc-strategy' && (
+          <DcStrategyOptimizer
+            schedule2027={schedule2027}
+            workRecords={workRecords}
+            anonymize={anonymize}
+            authSession={authSession}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
           />
         )}
 
@@ -249,6 +419,19 @@ export default function App() {
             onRoleChange={setCurrentRole}
             slotMembers={slotMembers}
             onUpdateSlotMembers={setSlotMembers}
+            workRecords={workRecords}
+            onWorkRecordsChange={handleWorkRecordsChange}
+            authSession={authSession}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'users' && currentRole === 'L3_ADMIN' && (
+          <UserManagementAdmin
+            currentRole={currentRole}
+            authSession={authSession}
+            anonymize={anonymize}
+            onOpenAuthModal={() => setIsAuthModalOpen(true)}
           />
         )}
 
@@ -258,29 +441,31 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-4 mt-auto">
-        <div className="max-w-[1780px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between text-xs text-slate-500 gap-2">
-          <div>
+      <footer className="bg-white border-t border-slate-200 pt-4 pb-24 md:py-4 mt-auto">
+        <div className="max-w-[1780px] mx-auto px-3 sm:px-6 lg:px-8 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between text-xs text-slate-500 gap-2.5">
+          <div className="leading-relaxed">
             <span className="font-semibold text-slate-700">RadShift_K34</span> | 한국수력원자력 고리 3,4호기 HP 교대근무 관리 시스템
             {currentRole === 'L3_ADMIN' && (
               <button
                 onClick={() => setIsVersionModalOpen(true)}
-                className="ml-2 text-brand-600 hover:text-brand-800 underline font-semibold"
+                className="ml-2 text-brand-600 hover:text-brand-800 underline font-semibold inline-block"
                 title="시스템 버전 정보 및 업데이트 내역 (L3 관리자 전용)"
               >
-                버전 v{versionData.version} (업데이트 내역)
+                v{versionData.version} (업데이트 내역)
               </button>
             )}
           </div>
           <div className="flex items-center space-x-4">
             <AuthModal
               currentRole={currentRole}
-              isLoggedIn={isLoggedIn}
-              onLogin={(role) => {
-                setCurrentRole(role);
-                setIsLoggedIn(true);
-              }}
-              onLogout={() => setIsLoggedIn(false)}
+              authSession={authSession}
+              isOpen={isAuthModalOpen}
+              onOpen={() => setIsAuthModalOpen(true)}
+              onClose={() => setIsAuthModalOpen(false)}
+              onAuthUpdated={handleAuthUpdated}
+              onLogoutAndWipe={handleLogoutAndWipe}
+              onSelectPreviewRole={(role) => setCurrentRole(role)}
+              onOpenUserManagement={() => setActiveTab('users')}
             />
           </div>
         </div>

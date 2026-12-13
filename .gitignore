@@ -14,6 +14,11 @@ dist-ssr
 .env
 .env*.local
 
+# Private attendance / personal financial data (never commit to Public repo)
+*Leave_Relief_Data*.json
+*dc_strategy_profile*.json
+*.private.json
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -1,0 +1,520 @@
+import {
+  supabase,
+  isSupabaseConfigured,
+  createEphemeralSupabaseClient,
+  UserProfile,
+  UserRole,
+} from './supabaseClient';
+import { wipeSensitiveLocalStorage } from '../utils/privacy';
+import { recordRemoteAuditLog } from './dbSyncService';
+
+export interface AuthSessionState {
+  isAuthenticated: boolean;
+  isApproved: boolean;
+  userId: string | null;
+  email: string | null;
+  profile: UserProfile | null;
+  isLoading: boolean;
+}
+
+export const INITIAL_AUTH_STATE: AuthSessionState = {
+  isAuthenticated: false,
+  isApproved: false,
+  userId: null,
+  email: null,
+  profile: null,
+  isLoading: isSupabaseConfigured,
+};
+
+/**
+ * Designated primary L3 Admin metadata (NO password is ever stored in source code!)
+ */
+export const PRIMARY_ADMIN_META = {
+  employeeId: '14196374',
+  email: 'sanghyunpark@khnp.co.kr',
+  displayName: '박상현',
+  slotNo: 5,
+} as const;
+
+function mapProfileRow(row: any): UserProfile {
+  return {
+    id: row.id,
+    email: row.email || '',
+    employeeId: row.employee_id || undefined,
+    displayName: row.display_name || row.email?.split('@')[0] || '사용자',
+    aliasCode: row.alias_code || (row.slot_no ? `HP-0${row.slot_no}` : 'HP-00'),
+    phone: row.phone || undefined,
+    role: (row.role || 'L1_VIEWER') as UserRole,
+    status: (row.status || 'pending') as 'pending' | 'approved' | 'rejected',
+    slotNo: row.slot_no ?? undefined,
+    telegramUserId: row.telegram_user_id ?? undefined,
+    lastLoginAt: row.last_login_at || undefined,
+    createdAt: row.created_at || undefined,
+    updatedAt: row.updated_at || undefined,
+  };
+}
+
+/**
+ * Resolve either 사번(employee_id) or email to the canonical login email
+ */
+export async function resolveLoginEmail(identifier: string): Promise<string | null> {
+  const clean = identifier.trim();
+  if (!clean) return null;
+  if (clean.includes('@')) {
+    return clean.toLowerCase();
+  }
+
+  // Primary designated admin employee ID fallback (works even before RPC migration is applied)
+  if (clean === PRIMARY_ADMIN_META.employeeId) {
+    return PRIMARY_ADMIN_META.email;
+  }
+
+  if (!isSupabaseConfigured) return null;
+
+  try {
+    const { data, error } = await supabase.rpc('resolve_login_email', {
+      p_identifier: clean,
+    });
+    if (!error && typeof data === 'string' && data.includes('@')) {
+      return data.toLowerCase();
+    }
+  } catch {
+    // ignore RPC fallback errors
+  }
+
+  return null;
+}
+
+/**
+ * Load current authenticated Supabase user & their RBAC profile
+ */
+export async function fetchCurrentAuthSession(): Promise<AuthSessionState> {
+  if (!isSupabaseConfigured) {
+    return {
+      isAuthenticated: false,
+      isApproved: false,
+      userId: null,
+      email: null,
+      profile: null,
+      isLoading: false,
+    };
+  }
+
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (!session?.user) {
+      return {
+        isAuthenticated: false,
+        isApproved: false,
+        userId: null,
+        email: null,
+        profile: null,
+        isLoading: false,
+      };
+    }
+
+    const user = session.user;
+    const { data: profileRow, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (error || !profileRow) {
+      const lowerEmail = (user.email || '').toLowerCase();
+      const isPrimaryAdmin = lowerEmail === PRIMARY_ADMIN_META.email;
+      return {
+        isAuthenticated: true,
+        isApproved: isPrimaryAdmin,
+        userId: user.id,
+        email: user.email || null,
+        profile: {
+          id: user.id,
+          email: user.email || '',
+          employeeId:
+            user.user_metadata?.employee_id ||
+            (isPrimaryAdmin ? PRIMARY_ADMIN_META.employeeId : undefined),
+          displayName:
+            user.user_metadata?.display_name ||
+            (isPrimaryAdmin ? PRIMARY_ADMIN_META.displayName : user.email?.split('@')[0] || '사용자'),
+          aliasCode:
+            user.user_metadata?.alias_code || (isPrimaryAdmin ? 'HP-05' : 'HP-00'),
+          phone: user.user_metadata?.phone || undefined,
+          role: isPrimaryAdmin ? 'L3_ADMIN' : 'L1_VIEWER',
+          status: isPrimaryAdmin ? 'approved' : 'pending',
+          slotNo: user.user_metadata?.slot_no
+            ? Number(user.user_metadata.slot_no)
+            : isPrimaryAdmin
+            ? PRIMARY_ADMIN_META.slotNo
+            : undefined,
+        },
+        isLoading: false,
+      };
+    }
+
+    const profile = mapProfileRow(profileRow);
+    return {
+      isAuthenticated: true,
+      isApproved: profile.status === 'approved',
+      userId: user.id,
+      email: user.email || profile.email,
+      profile,
+      isLoading: false,
+    };
+  } catch {
+    return {
+      isAuthenticated: false,
+      isApproved: false,
+      userId: null,
+      email: null,
+      profile: null,
+      isLoading: false,
+    };
+  }
+}
+
+/**
+ * Sign in via Supabase Auth using either 사번(Employee ID) or Email + Password
+ */
+export async function signInWithIdentifier(
+  identifier: string,
+  password: string
+): Promise<{ success: boolean; session?: AuthSessionState; error?: string }> {
+  if (!isSupabaseConfigured) {
+    return { success: false, error: 'Supabase가 설정되지 않았습니다.' };
+  }
+
+  const resolvedEmail = await resolveLoginEmail(identifier);
+  if (!resolvedEmail) {
+    return {
+      success: false,
+      error: `사번 '${identifier.trim()}'에 매칭되는 등록 계정을 찾을 수 없습니다. 이메일 주소로 로그인하거나 먼저 사용자 등록을 진행해 주세요.`,
+    };
+  }
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: resolvedEmail,
+    password,
+  });
+
+  if (error) {
+    return {
+      success: false,
+      error:
+        error.message === 'Invalid login credentials'
+          ? '사번(이메일) 또는 비밀번호가 올바르지 않습니다.'
+          : error.message === 'Email not confirmed'
+          ? '이메일 인증이 완료되지 않았습니다. 받은편지함의 인증 메일을 확인하거나 Supabase Dashboard → Authentication에서 인증 처리해 주세요.'
+          : error.message,
+    };
+  }
+
+  // Record last_login_at (non-blocking)
+  if (data.user) {
+    supabase
+      .from('profiles')
+      .update({ last_login_at: new Date().toISOString() })
+      .eq('id', data.user.id)
+      .then(() => {});
+  }
+
+  const nextSession = await fetchCurrentAuthSession();
+  return { success: true, session: nextSession };
+}
+
+// Backward-compatible alias
+export const signInWithEmail = signInWithIdentifier;
+
+/**
+ * Self-service User Registration -> auto-creates pending profile (Zero-Trust default)
+ */
+export async function signUpWithDetails(params: {
+  employeeId: string;
+  email: string;
+  password: string;
+  displayName: string;
+  slotNo?: number | null;
+  phone?: string;
+}): Promise<{ success: boolean; message: string; error?: string; autoLoggedIn?: boolean }> {
+  if (!isSupabaseConfigured) {
+    return { success: false, message: '', error: 'Supabase가 설정되지 않았습니다.' };
+  }
+
+  const cleanEmail = params.email.trim().toLowerCase();
+  const cleanEmpId = params.employeeId.trim();
+  const cleanName = params.displayName.trim() || cleanEmail.split('@')[0];
+  const slotNo = params.slotNo && params.slotNo >= 1 && params.slotNo <= 9 ? params.slotNo : null;
+  const aliasCode = slotNo ? `HP-0${slotNo}` : 'HP-00';
+  const isPrimaryAdmin =
+    cleanEmail === PRIMARY_ADMIN_META.email || cleanEmpId === PRIMARY_ADMIN_META.employeeId;
+
+  const { data, error } = await supabase.auth.signUp({
+    email: cleanEmail,
+    password: params.password,
+    options: {
+      data: {
+        employee_id: cleanEmpId || null,
+        display_name: cleanName,
+        alias_code: aliasCode,
+        slot_no: slotNo,
+        phone: params.phone?.trim() || null,
+      },
+    },
+  });
+
+  if (error) {
+    return {
+      success: false,
+      message: '',
+      error: error.message.includes('already registered')
+        ? '이미 등록된 이메일 주소입니다. 로그인 탭에서 접속해 주세요.'
+        : error.message,
+    };
+  }
+
+  // Ensure profile row exists if session was immediately issued
+  if (data.user && data.session) {
+    await supabase.from('profiles').upsert(
+      {
+        id: data.user.id,
+        email: cleanEmail,
+        employee_id: cleanEmpId || null,
+        display_name: cleanName,
+        alias_code: aliasCode,
+        phone: params.phone?.trim() || null,
+        slot_no: slotNo ?? (isPrimaryAdmin ? PRIMARY_ADMIN_META.slotNo : null),
+        role: isPrimaryAdmin ? 'L3_ADMIN' : 'L1_VIEWER',
+        status: isPrimaryAdmin ? 'approved' : 'pending',
+      },
+      { onConflict: 'id' }
+    );
+  }
+
+  return {
+    success: true,
+    autoLoggedIn: Boolean(data.session),
+    message: isPrimaryAdmin
+      ? '지정 관리자(L3_ADMIN) 계정이 등록되었습니다. 이메일 인증 설정에 따라 바로 로그인하거나 메일 인증 후 접속하세요.'
+      : '사용자 등록이 완료되었습니다. [보안 원칙] L3 관리자 승인 후 휴가·대근 원장 접근이 활성화됩니다.',
+  };
+}
+
+/**
+ * Change currently logged-in user's password
+ */
+export async function updateOwnPassword(
+  newPassword: string
+): Promise<{ success: boolean; message: string; error?: string }> {
+  if (!isSupabaseConfigured) return { success: false, message: '', error: 'Supabase 미연결' };
+  if (newPassword.length < 6) {
+    return { success: false, message: '', error: '새 비밀번호는 최소 6자 이상이어야 합니다.' };
+  }
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) return { success: false, message: '', error: error.message };
+  return { success: true, message: '비밀번호가 안전하게 변경되었습니다.' };
+}
+
+/**
+ * Send password reset email to a user
+ */
+export async function sendPasswordResetEmail(
+  emailOrId: string
+): Promise<{ success: boolean; message: string; error?: string }> {
+  if (!isSupabaseConfigured) return { success: false, message: '', error: 'Supabase 미연결' };
+  const email = await resolveLoginEmail(emailOrId);
+  if (!email) {
+    return { success: false, message: '', error: '등록된 이메일 또는 사번을 확인할 수 없습니다.' };
+  }
+  const { error } = await supabase.auth.resetPasswordForEmail(email);
+  if (error) return { success: false, message: '', error: error.message };
+  return {
+    success: true,
+    message: `${email} 주소로 비밀번호 재설정 메일을 발송했습니다.`,
+  };
+}
+
+/**
+ * Sign out from Supabase Auth and immediately wipe sensitive local caches (shared-PC defense)
+ */
+export async function signOutAndWipe(): Promise<void> {
+  wipeSensitiveLocalStorage();
+  if (isSupabaseConfigured) {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // ignore sign-out network errors
+    }
+  }
+}
+
+/**
+ * L3 Admin: fetch all registered user profiles (for UserManagementAdmin)
+ */
+export async function fetchAllProfilesForAdmin(): Promise<{
+  profiles: UserProfile[];
+  error?: string;
+}> {
+  if (!isSupabaseConfigured) return { profiles: [], error: 'Supabase가 설정되지 않았습니다.' };
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) {
+    return { profiles: [], error: error.message };
+  }
+  return { profiles: (data || []).map(mapProfileRow) };
+}
+
+/**
+ * L3 Admin: directly create a new user account without overwriting the admin's current session
+ */
+export async function createUserByAdmin(params: {
+  employeeId: string;
+  email: string;
+  password: string;
+  displayName: string;
+  role: UserRole;
+  status: 'pending' | 'approved' | 'rejected';
+  slotNo?: number | null;
+  phone?: string;
+}): Promise<{ success: boolean; message: string; error?: string }> {
+  if (!isSupabaseConfigured) return { success: false, message: '', error: 'Supabase 미연결' };
+
+  const cleanEmail = params.email.trim().toLowerCase();
+  const cleanEmpId = params.employeeId.trim();
+  const cleanName = params.displayName.trim() || cleanEmail.split('@')[0];
+  const slotNo = params.slotNo && params.slotNo >= 1 && params.slotNo <= 9 ? params.slotNo : null;
+  const aliasCode = slotNo ? `HP-0${slotNo}` : 'HP-00';
+
+  // Use ephemeral non-persisting client so the L3 Admin stays signed in
+  const ephemeral = createEphemeralSupabaseClient();
+  const { data: signUpData, error: signUpError } = await ephemeral.auth.signUp({
+    email: cleanEmail,
+    password: params.password,
+    options: {
+      data: {
+        employee_id: cleanEmpId || null,
+        display_name: cleanName,
+        alias_code: aliasCode,
+        slot_no: slotNo,
+        phone: params.phone?.trim() || null,
+      },
+    },
+  });
+
+  if (signUpError) {
+    return {
+      success: false,
+      message: '',
+      error: signUpError.message.includes('already registered')
+        ? '이미 Supabase Auth에 등록된 이메일입니다.'
+        : signUpError.message,
+    };
+  }
+
+  const newUserId = signUpData.user?.id;
+  if (newUserId) {
+    // Upsert/update profile with admin-chosen role & status via the admin's authenticated client
+    const { error: profErr } = await supabase.from('profiles').upsert(
+      {
+        id: newUserId,
+        email: cleanEmail,
+        employee_id: cleanEmpId || null,
+        display_name: cleanName,
+        alias_code: aliasCode,
+        phone: params.phone?.trim() || null,
+        role: params.role,
+        status: params.status,
+        slot_no: slotNo,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+
+    if (profErr) {
+      return {
+        success: false,
+        message: '',
+        error: `Auth 계정은 생성되었으나 profiles 저장 실패: ${profErr.message}`,
+      };
+    }
+  }
+
+  await recordRemoteAuditLog(
+    'ADMIN_CREATE_USER',
+    `관리자가 사용자 [${cleanEmpId || '-'}] ${cleanName} (${cleanEmail}, ${params.role}, ${params.status}) 계정을 등록함`,
+    cleanEmail
+  );
+
+  return {
+    success: true,
+    message: `사용자 ${cleanName} (${cleanEmpId || cleanEmail}) 계정이 등록되었습니다.`,
+  };
+}
+
+/**
+ * L3 Admin: update user profile (role, approval status, employeeId, slotNo, displayName, phone)
+ */
+export async function updateUserProfileAccess(
+  profileId: string,
+  updates: {
+    employeeId?: string | null;
+    displayName?: string;
+    phone?: string | null;
+    role?: UserRole;
+    status?: 'pending' | 'approved' | 'rejected';
+    slotNo?: number | null;
+  }
+): Promise<{ success: boolean; error?: string }> {
+  if (!isSupabaseConfigured) return { success: false, error: 'Supabase 미연결' };
+
+  const payload: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (updates.employeeId !== undefined) payload.employee_id = updates.employeeId?.trim() || null;
+  if (updates.displayName !== undefined) payload.display_name = updates.displayName.trim();
+  if (updates.phone !== undefined) payload.phone = updates.phone?.trim() || null;
+  if (updates.role) payload.role = updates.role;
+  if (updates.status) payload.status = updates.status;
+  if (updates.slotNo !== undefined) {
+    payload.slot_no = updates.slotNo;
+    payload.alias_code = updates.slotNo ? `HP-0${updates.slotNo}` : 'HP-00';
+  }
+
+  const { error } = await supabase.from('profiles').update(payload).eq('id', profileId);
+  if (error) return { success: false, error: error.message };
+
+  await recordRemoteAuditLog(
+    'ADMIN_UPDATE_USER',
+    `관리자가 사용자(${profileId.slice(0, 8)}) 권한/상태 수정: ${JSON.stringify({
+      role: updates.role,
+      status: updates.status,
+      slotNo: updates.slotNo,
+    })}`,
+    profileId
+  );
+
+  return { success: true };
+}
+
+/**
+ * L3 Admin: remove a user profile record (revokes all RLS data access immediately)
+ */
+export async function deleteUserProfileByAdmin(
+  profileId: string,
+  label: string
+): Promise<{ success: boolean; error?: string }> {
+  if (!isSupabaseConfigured) return { success: false, error: 'Supabase 미연결' };
+
+  const { error } = await supabase.from('profiles').delete().eq('id', profileId);
+  if (error) return { success: false, error: error.message };
+
+  await recordRemoteAuditLog(
+    'ADMIN_DELETE_USER',
+    `관리자가 사용자 프로필(${label})을 삭제하여 RLS 접근 권한을 회수함`,
+    label
+  );
+
+  return { success: true };
+}

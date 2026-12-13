@@ -1,6 +1,10 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { DaySchedule, ShiftCell, ShiftCode } from '../engine/types';
 import { exportPersonalICalendar } from '../utils/icsExport';
+import { getExcelBadgeStyle } from '../data/master2027Data';
+import { WorkRecord } from '../engine/reliefEngine';
+import { UserRole } from '../services/supabaseClient';
+import { maskSensitiveLeaveSubType } from '../utils/privacy';
 import {
   Calendar,
   Clock,
@@ -10,12 +14,12 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowRight,
+  UserCheck,
 } from 'lucide-react';
 import {
   loadBanganWorkers,
   loadBanganAssignments,
 } from '../services/banganScheduleService';
-
 import {
   SlotMemberData,
   DEFAULT_SLOT_MEMBERS,
@@ -30,7 +34,12 @@ interface TodayDashboardProps {
   onYearChange?: (year: number) => void;
   overrides?: Record<string, ShiftCode>;
   slotMembers?: SlotMemberData[];
+  workRecords?: WorkRecord[];
+  currentRole?: UserRole;
+  currentUserSlotNo?: number | null;
 }
+
+const DOW_LABELS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 
 export const TodayDashboard: React.FC<TodayDashboardProps> = ({
   schedule,
@@ -40,6 +49,9 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
   onYearChange,
   overrides,
   slotMembers = DEFAULT_SLOT_MEMBERS,
+  workRecords = [],
+  currentRole = 'L1_VIEWER',
+  currentUserSlotNo,
 }) => {
   // Current real-world date string (YYYY-MM-DD)
   const todayDateStr = useMemo(() => {
@@ -66,9 +78,20 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
   }, [schedule, todayDateStr, year]);
 
   const [selectedDateStr, setSelectedDateStr] = useState<string>(defaultDateStr);
-  const [selectedSlot, setSelectedSlot] = useState<number>(1);
+  const [selectedSlot, setSelectedSlot] = useState<number>(() =>
+    currentUserSlotNo && currentUserSlotNo >= 1 && currentUserSlotNo <= 9 ? currentUserSlotNo : 1
+  );
+  // Mobile segmented switcher (Today vs Tomorrow) to prevent long vertical scroll on Galaxy S25
+  const [mobileDayTab, setMobileDayTab] = useState<'today' | 'tomorrow'>('today');
 
-  // Sync when year changes from external controls (e.g. year toggle in header)
+  // Auto-select logged-in user slot once auth session resolves
+  useEffect(() => {
+    if (currentUserSlotNo && currentUserSlotNo >= 1 && currentUserSlotNo <= 9) {
+      setSelectedSlot(currentUserSlotNo);
+    }
+  }, [currentUserSlotNo]);
+
+  // Sync when year changes from external controls
   const prevYearRef = useRef(year);
   useEffect(() => {
     if (prevYearRef.current !== year) {
@@ -86,6 +109,29 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
       }
     }
   }, [year, schedule, selectedDateStr, todayDateStr]);
+
+  // Index active workRecords by `${date}_${slotNo}` and by `${date}`
+  const workRecordBySlot = useMemo(() => {
+    const map: Record<string, { leave?: WorkRecord; relief?: WorkRecord }> = {};
+    for (const r of workRecords) {
+      if (r.status === 'CANCELLED') continue;
+      const key = `${r.date}_${r.slot_no}`;
+      if (!map[key]) map[key] = {};
+      if (r.record_type === 'LEAVE') map[key].leave = r;
+      if (r.record_type === 'RELIEF') map[key].relief = r;
+    }
+    return map;
+  }, [workRecords]);
+
+  const reliefsByDate = useMemo(() => {
+    const map: Record<string, WorkRecord[]> = {};
+    for (const r of workRecords) {
+      if (r.status === 'CANCELLED' || r.record_type !== 'RELIEF') continue;
+      if (!map[r.date]) map[r.date] = [];
+      map[r.date].push(r);
+    }
+    return map;
+  }, [workRecords]);
 
   // Bang-an-bu support data
   const banganWorkers = useMemo(() => loadBanganWorkers(), []);
@@ -125,6 +171,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
   const handleGoToToday = () => {
     if (schedule.some((d) => d.dateStr === todayDateStr)) {
       setSelectedDateStr(todayDateStr);
+      setMobileDayTab('today');
       const todayYear = parseInt(todayDateStr.slice(0, 4), 10);
       if (!isNaN(todayYear) && todayYear !== year && onYearChange) {
         onYearChange(todayYear);
@@ -141,8 +188,17 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
     return cell.shiftCode;
   };
 
+  const getSlotName = (slotNo: number, fallbackName: string, targetDate?: string) => {
+    if (anonymize) return `HP-${String(slotNo).padStart(2, '0')}`;
+    const dStr = targetDate || today?.dateStr || '';
+    if (dStr && slotNo >= 1 && slotNo <= 9) {
+      const activeMem = getActiveMemberForSlot(slotMembers, slotNo, dStr);
+      if (activeMem) return activeMem.name;
+    }
+    return fallbackName;
+  };
+
   const getName = (cell: ShiftCell, targetDate?: string) => {
-    if (anonymize) return `HP-0${cell.slotNo}`;
     if (cell.slotNo === 10 || cell.memberName === '방안부지원' || cell.unit === 'SUPPORT') {
       const bInfo = getBanganSupportInfo(targetDate || today?.dateStr);
       if (bInfo) {
@@ -150,60 +206,388 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
       }
       return '방안부지원 (미배정)';
     }
-
-    // slotMembers SSOT에서 대상 날짜 기준 인원명 실시간 조회
-    const dStr = targetDate || today?.dateStr || '';
-    if (dStr && cell.slotNo >= 1 && cell.slotNo <= 9) {
-      const activeMem = getActiveMemberForSlot(slotMembers, cell.slotNo, dStr);
-      if (activeMem) {
-        return activeMem.name;
-      }
-    }
-
-    return cell.memberName;
+    return getSlotName(cell.slotNo, cell.memberName, targetDate);
   };
 
-  const getShiftBadgeColor = (code: string) => {
-    if (code === 'D') return 'bg-sky-100 text-sky-800 border-sky-300';
-    if (code === 'A') return 'bg-amber-100 text-amber-800 border-amber-300';
-    if (code === 'N' || code === '3N') return 'bg-purple-100 text-purple-800 border-purple-300';
-    if (code === '3D' || code === '4D') return 'bg-blue-100 text-blue-800 border-blue-300';
-    if (code === '3D*' || code === '4D*' || code === '일근') return 'bg-emerald-100 text-emerald-800 border-emerald-300';
-    return 'bg-slate-100 text-slate-600 border-slate-200';
+  const formatShortLeave = (subType: string) => {
+    if (subType.includes('연차')) return '연차';
+    if (subType.includes('공가')) return '공가';
+    if (subType.includes('질병')) return '질병';
+    if (subType.includes('교육')) return '교육';
+    if (subType.includes('돌봄')) return '돌봄';
+    if (subType.includes('장기')) return '장기';
+    return '휴가';
+  };
+
+  // Format short date e.g. "12/13 (일)"
+  const formatCompactDate = (day?: DaySchedule | null) => {
+    if (!day) return '-';
+    const m = Number(day.dateStr.slice(5, 7));
+    const d = Number(day.dateStr.slice(8, 10));
+    return `${m}/${d} (${DOW_LABELS[day.dayOfWeek]})`;
   };
 
   // 14 days schedule for selected slot
   const next14Days = schedule.slice(Math.max(0, dayIndex), Math.min(schedule.length, dayIndex + 14));
   const currentMember = today?.shifts.find((s) => s.slotNo === selectedSlot);
 
-  return (
-    <div className="space-y-6">
-      {/* Date Selector & Banner */}
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-brand-50 border border-brand-200 flex items-center justify-center text-brand-600">
-            <Calendar className="w-5 h-5" />
+  // Reusable Briefing Card for Today & Tomorrow (Mobile + Desktop)
+  const renderDayCard = (
+    day: DaySchedule | null,
+    isTomorrow: boolean,
+    banganInfo: { order: number; name: string; department: string } | null
+  ) => {
+    const headerGrad = isTomorrow
+      ? 'from-slate-800 to-slate-700'
+      : 'from-brand-700 to-brand-600';
+    const dayLabel = isTomorrow ? '내일 근무표' : '오늘 근무표';
+    const dayReliefs = day ? reliefsByDate[day.dateStr] || [] : [];
+
+    return (
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        {/* Card Header */}
+        <div
+          className={`bg-gradient-to-r ${headerGrad} px-4 sm:px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-2`}
+        >
+          <div className="flex items-center space-x-2 min-w-0">
+            <Clock
+              className={`w-4 h-4 shrink-0 ${isTomorrow ? 'text-slate-300' : 'text-brand-200'}`}
+            />
+            <span className="font-extrabold text-sm sm:text-[15px] tabular-nums-strict truncate">
+              {dayLabel} · {day ? `${day.dateStr} (${DOW_LABELS[day.dayOfWeek]})` : '-'}
+            </span>
           </div>
-          <div>
-            <h2 className="text-base font-bold text-slate-900">당일 및 익일 교대조 현황</h2>
-            <p className="text-xs text-slate-500">
-              선택 일자: <span className="font-semibold text-slate-800">{today?.dateStr}</span> ({today?.holidayName || (today?.isWeekend ? '주말' : '평일')})
-            </p>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {day?.holidayName && (
+              <span className="text-[11px] bg-rose-500/90 text-white px-2 py-0.5 rounded-md font-extrabold">
+                {day.holidayName}
+              </span>
+            )}
+            <span
+              className={`text-[11px] sm:text-xs px-2 py-0.5 rounded-md font-bold ${
+                isTomorrow ? 'bg-slate-900/60 text-slate-200' : 'bg-brand-800/60 text-brand-100'
+              }`}
+            >
+              {isTomorrow ? '사전 브리핑' : '6명 근무 · 3명 휴무'}
+            </span>
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
-          {/* Previous Date Button */}
+        <div className="p-3.5 sm:p-5 space-y-4">
+          {day ? (
+            <>
+              {(['3U', '4U'] as const).map((unitKey) => {
+                const unitNum = unitKey === '3U' ? 3 : 4;
+                const unitTitle = unitKey === '3U' ? '고리 3호기' : '고리 4호기';
+                const dotColor = unitKey === '3U' ? 'bg-blue-600' : 'bg-emerald-600';
+                const unitPillClass =
+                  unitKey === '3U'
+                    ? 'bg-blue-100 text-blue-900 border-blue-300'
+                    : 'bg-emerald-100 text-emerald-900 border-emerald-300';
+
+                return (
+                  <div key={unitKey}>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[13px] font-extrabold text-slate-900 flex items-center space-x-1.5">
+                        <span className={`w-2.5 h-2.5 rounded-full ${dotColor}`} />
+                        <span>{unitTitle}</span>
+                      </span>
+                      <span
+                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md border ${unitPillClass}`}
+                      >
+                        D / A / N 각 1인
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {(['D', 'A', 'N'] as const).map((targetCode) => {
+                        const match =
+                          day.shifts.find((s) => {
+                            const code = getCellShiftCode(s, day.dateStr);
+                            return (
+                              (s.unit === unitKey && code === targetCode) ||
+                              (targetCode === 'D' &&
+                                (unitKey === '3U'
+                                  ? code === '3D' || code === '3D*'
+                                  : code === '4D' || code === '4D*'))
+                            );
+                          }) ||
+                          (targetCode === 'D' &&
+                          (unitKey === '3U'
+                            ? day.supportShift?.shiftCode === '3D' ||
+                              day.supportShift?.shiftCode === '3D*'
+                            : day.supportShift?.shiftCode === '4D' ||
+                              day.supportShift?.shiftCode === '4D*')
+                            ? day.supportShift
+                            : null);
+
+                        const activeShiftCode = match
+                          ? match.slotNo === 10
+                            ? match.shiftCode
+                            : getCellShiftCode(match, day.dateStr)
+                          : '';
+
+                        // Check real-time leave & matching relief from workRecords
+                        const recForMatch =
+                          match && match.slotNo >= 1 && match.slotNo <= 9
+                            ? workRecordBySlot[`${day.dateStr}_${match.slotNo}`]
+                            : undefined;
+                        const leaveRec = recForMatch?.leave;
+                        const safeLeaveShort = leaveRec
+                          ? (() => {
+                              const safe = maskSensitiveLeaveSubType(leaveRec.sub_type, {
+                                isAdmin: currentRole === 'L3_ADMIN',
+                                isOwnRecord: Boolean(
+                                  currentUserSlotNo && match?.slotNo === currentUserSlotNo
+                                ),
+                                forceMask: anonymize,
+                              });
+                              return safe === '휴가(비공개)' ? '휴가' : formatShortLeave(safe);
+                            })()
+                          : null;
+
+                        // Find relief worker covering this absent slot if any
+                        const coveringRelief = leaveRec
+                          ? dayReliefs.find(
+                              (r) =>
+                                r.relief_shift === targetCode &&
+                                (r.matched_counterpart === match?.memberName ||
+                                  r.matched_counterpart ===
+                                    `HP-${String(match?.slotNo).padStart(2, '0')}` ||
+                                  (leaveRec.matched_counterpart &&
+                                    (r.worker_name === leaveRec.matched_counterpart ||
+                                      `HP-${String(r.slot_no).padStart(2, '0')}` ===
+                                        leaveRec.matched_counterpart)))
+                            )
+                          : undefined;
+
+                        const timeLabel =
+                          targetCode === 'D'
+                            ? '주간 08~16'
+                            : targetCode === 'A'
+                            ? '오후 16~24'
+                            : '야간 00~08';
+
+                        const isMe = Boolean(
+                          currentUserSlotNo &&
+                            (match?.slotNo === currentUserSlotNo ||
+                              coveringRelief?.slot_no === currentUserSlotNo)
+                        );
+
+                        return (
+                          <div
+                            key={targetCode}
+                            className={`px-3.5 py-2.5 sm:p-3 rounded-xl border flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-2 transition-colors ${
+                              leaveRec
+                                ? 'bg-rose-50/70 border-rose-300'
+                                : isMe
+                                ? 'bg-brand-50/70 border-brand-300 ring-1 ring-brand-200'
+                                : 'bg-slate-50/80 border-slate-200'
+                            }`}
+                          >
+                            <div className="flex flex-col shrink-0">
+                              <span className="text-xs sm:text-[11px] font-extrabold text-slate-600 tabular-nums-strict">
+                                {timeLabel}
+                              </span>
+                              {match?.badge && (
+                                <span className="text-[10.5px] font-bold text-orange-700 mt-0.5 truncate max-w-[110px] sm:max-w-none">
+                                  {match.badge}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-col items-end sm:items-stretch gap-1 min-w-0">
+                              <div className="flex items-center justify-end sm:justify-between gap-2 min-w-0">
+                                <span
+                                  className={`font-extrabold text-[15px] sm:text-sm truncate ${
+                                    leaveRec
+                                      ? 'text-slate-400 line-through'
+                                      : 'text-slate-950'
+                                  }`}
+                                >
+                                  {match ? getName(match, day.dateStr) : '-'}
+                                </span>
+                                {leaveRec ? (
+                                  <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-rose-600 text-white shrink-0">
+                                    {safeLeaveShort}
+                                  </span>
+                                ) : (
+                                  activeShiftCode && (
+                                    <span
+                                      className={`text-xs font-extrabold px-2 py-0.5 rounded-md border shrink-0 ${getExcelBadgeStyle(
+                                        activeShiftCode
+                                      )}`}
+                                    >
+                                      {activeShiftCode}
+                                    </span>
+                                  )
+                                )}
+                              </div>
+
+                              {coveringRelief && (
+                                <div className="flex items-center justify-end sm:justify-between gap-1.5 text-xs font-extrabold text-indigo-800 bg-indigo-100/90 border border-indigo-300 px-2 py-0.5 rounded-lg">
+                                  <span className="inline-flex items-center gap-1 truncate">
+                                    <UserCheck className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                                    <span className="truncate">
+                                      {getSlotName(
+                                        coveringRelief.slot_no,
+                                        coveringRelief.worker_name,
+                                        day.dateStr
+                                      )}
+                                    </span>
+                                  </span>
+                                  <span className="text-[10.5px] bg-indigo-600 text-white px-1.5 py-0.5 rounded font-black shrink-0">
+                                    {coveringRelief.same_unit_match === false ? `${unitNum}` : ''}
+                                    {targetCode}대
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Off Workers as Crisp Pills */}
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-xs font-extrabold text-slate-700">휴무 (OFF)</span>
+                  {day.supportShift && day.supportShift.shiftCode !== 'X' && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[11px] font-extrabold border border-emerald-300">
+                      지원조: {day.supportShift.shiftCode} ({day.supportShift.badge})
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {day.shifts
+                    .filter((s) => getCellShiftCode(s, day.dateStr) === 'X')
+                    .map((s) => {
+                      const rec = workRecordBySlot[`${day.dateStr}_${s.slotNo}`];
+                      const rel = rec?.relief;
+                      return (
+                        <span
+                          key={s.slotNo}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                            rel
+                              ? 'bg-indigo-50 text-indigo-900 border-indigo-300'
+                              : 'bg-slate-100 text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          <span>{getName(s, day.dateStr)}</span>
+                          {rel && (
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-extrabold">
+                              +{rel.relief_shift}대
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
+                </div>
+              </div>
+
+              {/* Bang-an-bu Day Support Banner (8+1 모드 지원 시에만 표출) */}
+              {day.supportShift && (
+                <div className="p-3 rounded-xl bg-purple-50 border border-purple-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center space-x-2.5">
+                    <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-purple-700 to-brand-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm">
+                      방안
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-extrabold text-purple-950">
+                          {isTomorrow ? '익일 방안부 Day 교대지원' : '방안부 Day 교대지원'}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded text-[11px] font-black bg-purple-200 text-purple-900">
+                          {day.supportShift.shiftCode || '일근 지원'}
+                        </span>
+                      </div>
+                      <div className="text-purple-900 mt-0.5 font-semibold">
+                        {banganInfo ? (
+                          <span>
+                            지원자:{' '}
+                            <strong className="font-extrabold text-purple-950">
+                              [순번 {banganInfo.order}] {banganInfo.name}
+                            </strong>
+                            <span className="text-purple-700 ml-1">({banganInfo.department})</span>
+                          </span>
+                        ) : (
+                          <span className="text-amber-800 font-bold flex flex-wrap items-center gap-1">
+                            <span>⚠️ 지원자 미배정</span>
+                            {onOpenBanganTab && (
+                              <button
+                                type="button"
+                                onClick={onOpenBanganTab}
+                                className="text-purple-800 underline font-extrabold hover:text-purple-950 inline-flex items-center"
+                              >
+                                <span>순번 지정하기</span>
+                                <ArrowRight className="w-3.5 h-3.5 ml-0.5" />
+                              </button>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="sm:text-right">
+                    <span className="text-[11px] text-purple-800 font-extrabold bg-white px-2.5 py-1 rounded-lg border border-purple-200 inline-block">
+                      {day.supportShift.badge || '8+1 지원'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-slate-500 text-center py-8 font-semibold">
+              익일 데이터가 없습니다.
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3.5 sm:space-y-5">
+      {/* 1. Date Selector & Status Banner (Galaxy S25 360px-safe) */}
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-brand-50 border border-brand-200 flex items-center justify-center text-brand-600 shrink-0">
+              <Calendar className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-950">
+                당일 · 익일 교대조 현황
+              </h2>
+              <p className="text-xs text-slate-600 font-semibold tabular-nums-strict truncate">
+                기준일: <strong className="text-slate-900">{today?.dateStr}</strong> (
+                {today?.holidayName || (today?.isWeekend ? '주말' : '평일')})
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex lg:hidden items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+            <span>정상</span>
+          </div>
+        </div>
+
+        {/* Date Controls Row (fits cleanly on 360px) */}
+        <div className="flex items-center gap-1.5 w-full lg:w-auto">
           <button
+            type="button"
             onClick={() => handleDateShift(-1)}
             disabled={dayIndex <= 0}
-            className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 transition-colors"
+            className="min-w-[42px] min-h-[42px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 transition-colors flex items-center justify-center shrink-0"
             title="이전 날짜로 이동 (하루 전)"
+            aria-label="이전 날짜"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          {/* Date Input */}
           <input
             type="date"
             value={selectedDateStr}
@@ -217,415 +601,204 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
                 onYearChange(valYear);
               }
             }}
-            className="text-xs font-semibold px-2.5 py-1.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 bg-white"
+            className="flex-1 min-w-0 lg:flex-initial min-h-[42px] sm:min-h-[38px] text-sm sm:text-xs font-bold px-2.5 py-1.5 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 bg-white tabular-nums-strict"
           />
 
-          {/* Next Date Button */}
           <button
+            type="button"
             onClick={() => handleDateShift(1)}
             disabled={dayIndex >= schedule.length - 1}
-            className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 transition-colors"
+            className="min-w-[42px] min-h-[42px] sm:min-w-[38px] sm:min-h-[38px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 transition-colors flex items-center justify-center shrink-0"
             title="다음 날짜로 이동 (하루 뒤)"
+            aria-label="다음 날짜"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
 
-          {/* Go to Today Button */}
           <button
+            type="button"
             onClick={handleGoToToday}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-brand-50 text-brand-700 hover:bg-brand-100 border border-brand-200 transition-colors"
+            className="min-h-[42px] sm:min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold bg-brand-600 hover:bg-brand-700 text-white shadow-sm transition-colors shrink-0"
             title="오늘 날짜로 이동"
           >
             오늘
           </button>
 
-          <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <div className="hidden lg:inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 ml-1 shrink-0">
+            <ShieldCheck className="w-4 h-4 text-emerald-700" />
             <span>커버리지 정상</span>
           </div>
         </div>
       </div>
 
-      {/* Today & Tomorrow Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Today Card */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="bg-gradient-to-r from-brand-700 to-brand-600 px-5 py-3.5 text-white flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Clock className="w-4 h-4 text-brand-200" />
-              <span className="font-bold text-sm">오늘 근무표 ({today?.dateStr})</span>
-            </div>
-            <span className="text-xs bg-brand-800/60 px-2 py-0.5 rounded text-brand-100 font-medium">
-              총 6명 근무 / 3명 휴무
-            </span>
-          </div>
+      {/* 2. Mobile Segmented Today / Tomorrow Switcher (md:hidden) */}
+      <div
+        className="md:hidden grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1 rounded-2xl border border-slate-300/70"
+        role="tablist"
+        aria-label="오늘과 내일 근무표 전환"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileDayTab === 'today'}
+          onClick={() => setMobileDayTab('today')}
+          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all tabular-nums-strict ${
+            mobileDayTab === 'today'
+              ? 'bg-brand-600 text-white shadow-sm'
+              : 'text-slate-700 hover:text-slate-950'
+          }`}
+        >
+          오늘 · {formatCompactDate(today)}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileDayTab === 'tomorrow'}
+          onClick={() => setMobileDayTab('tomorrow')}
+          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-extrabold transition-all tabular-nums-strict ${
+            mobileDayTab === 'tomorrow'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-700 hover:text-slate-950'
+          }`}
+        >
+          내일 · {formatCompactDate(tomorrow)}
+        </button>
+      </div>
 
-          <div className="p-5 space-y-4">
-            {/* 3 Unit */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center space-x-1.5">
-                  <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                  <span>고리 3호기</span>
-                </span>
-                <span className="text-[11px] text-slate-400 font-medium">D / A / N 각 1인</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {['D', 'A', 'N'].map((targetCode) => {
-                  const match = today?.shifts.find((s) => {
-                    const code = getCellShiftCode(s, today.dateStr);
-                    return (
-                      (s.unit === '3U' && code === targetCode) ||
-                      (targetCode === 'D' && (code === '3D' || code === '3D*'))
-                    );
-                  }) || (targetCode === 'D' && (today?.supportShift?.shiftCode === '3D' || today?.supportShift?.shiftCode === '3D*') ? today?.supportShift : null);
-                  const activeShiftCode = match ? (match.slotNo === 10 ? match.shiftCode : getCellShiftCode(match, today.dateStr)) : '';
-
-                  return (
-                    <div key={targetCode} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-col">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase">{targetCode === 'D' ? '주간 (08~16)' : targetCode === 'A' ? '오후 (16~24)' : '야간 (24~08)'}</span>
-                      <div className="flex items-center justify-between mt-1">
-                        <span className="font-bold text-sm text-slate-900">{match ? getName(match, today?.dateStr) : '-'}</span>
-                        <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${getShiftBadgeColor(activeShiftCode)}`}>
-                          {activeShiftCode}
-                        </span>
-                      </div>
-                      {match?.badge && <span className="text-[10px] text-brand-600 mt-1 truncate">{match.badge}</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 4 Unit */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center space-x-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span>고리 4호기</span>
-                </span>
-                <span className="text-[11px] text-slate-400 font-medium">D / A / N 각 1인</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {['D', 'A', 'N'].map((targetCode) => {
-                  const match = today?.shifts.find((s) => {
-                    const code = getCellShiftCode(s, today.dateStr);
-                    return (
-                      (s.unit === '4U' && code === targetCode) ||
-                      (targetCode === 'D' && (code === '4D' || code === '4D*'))
-                    );
-                  }) || (targetCode === 'D' && (today?.supportShift?.shiftCode === '4D' || today?.supportShift?.shiftCode === '4D*') ? today?.supportShift : null);
-                  const activeShiftCode = match ? (match.slotNo === 10 ? match.shiftCode : getCellShiftCode(match, today.dateStr)) : '';
-
-                  return (
-                    <div key={targetCode} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-col">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase">{targetCode === 'D' ? '주간 (08~16)' : targetCode === 'A' ? '오후 (16~24)' : '야간 (24~08)'}</span>
-                      <div className="flex items-center justify-between mt-1">
-                        <span className="font-bold text-sm text-slate-900">{match ? getName(match, today?.dateStr) : '-'}</span>
-                        <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${getShiftBadgeColor(activeShiftCode)}`}>
-                          {activeShiftCode}
-                        </span>
-                      </div>
-                      {match?.badge && <span className="text-[10px] text-emerald-600 mt-1 truncate">{match.badge}</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Float / Support & Off */}
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-              <div>
-                <span className="font-semibold text-slate-700">휴무 (OFF 3인): </span>
-                {today?.shifts
-                  .filter((s) => getCellShiftCode(s, today.dateStr) === 'X')
-                  .map((s) => getName(s, today.dateStr))
-                  .join(', ')}
-              </div>
-              {today?.supportShift && today.supportShift.shiftCode !== 'X' && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                  지원조: {today.supportShift.shiftCode} ({today.supportShift.badge})
-                </span>
-              )}
-            </div>
-
-            {/* Bang-an-bu Day Support Banner (8+1 모드 지원 시에만 표출) */}
-            {today?.supportShift && (
-              <div className="mt-2 p-3 rounded-xl bg-purple-50/90 border border-purple-200 flex items-center justify-between text-xs">
-                <div className="flex items-center space-x-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-purple-700 to-brand-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm">
-                    방안
-                  </div>
-                  <div>
-                    <div className="flex items-center space-x-1.5">
-                      <span className="font-extrabold text-purple-950">방안부 Day 교대지원</span>
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-purple-200 text-purple-800">
-                        {today?.supportShift?.shiftCode || '일근 지원'}
-                      </span>
-                    </div>
-                    <div className="text-purple-800 mt-0.5">
-                      {todayBangan ? (
-                        <span>
-                          지원자: <strong className="font-extrabold text-purple-950">[순번 {todayBangan.order}] {todayBangan.name}</strong>
-                          <span className="text-purple-600 ml-1">({todayBangan.department})</span>
-                        </span>
-                      ) : (
-                        <span className="text-amber-700 font-semibold flex items-center space-x-1">
-                          <span>⚠️ 지원자 미배정</span>
-                          {onOpenBanganTab && (
-                            <button
-                              onClick={onOpenBanganTab}
-                              className="text-purple-700 underline font-bold ml-1 hover:text-purple-900 inline-flex items-center"
-                            >
-                              <span>순번 지정하기</span>
-                              <ArrowRight className="w-3 h-3 ml-0.5" />
-                            </button>
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <span className="text-[11px] text-purple-700 font-bold bg-white px-2 py-1 rounded-md border border-purple-200 block">
-                    {today?.supportShift?.badge || '8+1 지원'}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
+      {/* Mobile: Single focused card / Desktop md+: Side-by-side 2 cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+        <div className={mobileDayTab === 'today' ? 'block' : 'hidden md:block'}>
+          {renderDayCard(today || null, false, todayBangan)}
         </div>
-
-        {/* Tomorrow Card */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="bg-gradient-to-r from-slate-800 to-slate-700 px-5 py-3.5 text-white flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Clock className="w-4 h-4 text-slate-300" />
-              <span className="font-bold text-sm">내일 근무표 ({tomorrow?.dateStr || '-'})</span>
-            </div>
-            <span className="text-xs bg-slate-900/60 px-2 py-0.5 rounded text-slate-200 font-medium">
-              사전 브리핑
-            </span>
-          </div>
-
-          <div className="p-5 space-y-4">
-            {tomorrow ? (
-              <>
-                {/* 3 Unit Tomorrow */}
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center space-x-1.5">
-                      <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                      <span>고리 3호기</span>
-                    </span>
-                    <span className="text-[11px] text-slate-400 font-medium">D / A / N 각 1인</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {['D', 'A', 'N'].map((targetCode) => {
-                      const match = tomorrow.shifts.find((s) => {
-                        const code = getCellShiftCode(s, tomorrow.dateStr);
-                        return (
-                          (s.unit === '3U' && code === targetCode) ||
-                          (targetCode === 'D' && (code === '3D' || code === '3D*'))
-                        );
-                      }) || (targetCode === 'D' && (tomorrow.supportShift?.shiftCode === '3D' || tomorrow.supportShift?.shiftCode === '3D*') ? tomorrow.supportShift : null);
-                      const activeShiftCode = match ? (match.slotNo === 10 ? match.shiftCode : getCellShiftCode(match, tomorrow.dateStr)) : '';
-
-                      return (
-                        <div key={targetCode} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-col">
-                          <span className="text-[10px] font-bold text-slate-500 uppercase">{targetCode === 'D' ? '주간 (08~16)' : targetCode === 'A' ? '오후 (16~24)' : '야간 (24~08)'}</span>
-                          <div className="flex items-center justify-between mt-1">
-                            <span className="font-bold text-sm text-slate-900">{match ? getName(match, tomorrow.dateStr) : '-'}</span>
-                            {match && (
-                              <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${getShiftBadgeColor(activeShiftCode)}`}>
-                                {activeShiftCode}
-                              </span>
-                            )}
-                          </div>
-                          {match?.badge && <span className="text-[10px] text-brand-600 mt-1 truncate">{match.badge}</span>}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* 4 Unit Tomorrow */}
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center space-x-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span>고리 4호기</span>
-                    </span>
-                    <span className="text-[11px] text-slate-400 font-medium">D / A / N 각 1인</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {['D', 'A', 'N'].map((targetCode) => {
-                      const match = tomorrow.shifts.find((s) => {
-                        const code = getCellShiftCode(s, tomorrow.dateStr);
-                        return (
-                          (s.unit === '4U' && code === targetCode) ||
-                          (targetCode === 'D' && (code === '4D' || code === '4D*'))
-                        );
-                      }) || (targetCode === 'D' && (tomorrow.supportShift?.shiftCode === '4D' || tomorrow.supportShift?.shiftCode === '4D*') ? tomorrow.supportShift : null);
-                      const activeShiftCode = match ? (match.slotNo === 10 ? match.shiftCode : getCellShiftCode(match, tomorrow.dateStr)) : '';
-
-                      return (
-                        <div key={targetCode} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex flex-col">
-                          <span className="text-[10px] font-bold text-slate-500 uppercase">{targetCode === 'D' ? '주간 (08~16)' : targetCode === 'A' ? '오후 (16~24)' : '야간 (24~08)'}</span>
-                          <div className="flex items-center justify-between mt-1">
-                            <span className="font-bold text-sm text-slate-900">{match ? getName(match, tomorrow.dateStr) : '-'}</span>
-                            {match && (
-                              <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border ${getShiftBadgeColor(activeShiftCode)}`}>
-                                {activeShiftCode}
-                              </span>
-                            )}
-                          </div>
-                          {match?.badge && <span className="text-[10px] text-emerald-600 mt-1 truncate">{match.badge}</span>}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
-                  <div>
-                    <span className="font-semibold text-slate-700">휴무: </span>
-                    {tomorrow.shifts
-                      .filter((s) => getCellShiftCode(s, tomorrow.dateStr) === 'X')
-                      .map((s) => getName(s, tomorrow.dateStr))
-                      .join(', ')}
-                  </div>
-                  {tomorrow.supportShift && tomorrow.supportShift.shiftCode !== 'X' && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                      지원조: {tomorrow.supportShift.shiftCode} ({tomorrow.supportShift.badge})
-                    </span>
-                  )}
-                </div>
-
-                {/* Bang-an-bu Day Support Tomorrow (8+1 모드 지원 시에만 표출) */}
-                {tomorrow.supportShift && (
-                  <div className="mt-2 p-3 rounded-xl bg-purple-50/90 border border-purple-200 flex items-center justify-between text-xs">
-                    <div className="flex items-center space-x-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-slate-700 to-purple-700 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-sm">
-                        방안
-                      </div>
-                      <div>
-                        <div className="flex items-center space-x-1.5">
-                          <span className="font-extrabold text-purple-950">익일 방안부 Day 교대지원</span>
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-purple-200 text-purple-800">
-                            {tomorrow.supportShift?.shiftCode || '일근 지원'}
-                          </span>
-                        </div>
-                        <div className="text-purple-800 mt-0.5">
-                          {tomorrowBangan ? (
-                            <span>
-                              지원자: <strong className="font-extrabold text-purple-950">[순번 {tomorrowBangan.order}] {tomorrowBangan.name}</strong>
-                              <span className="text-purple-600 ml-1">({tomorrowBangan.department})</span>
-                            </span>
-                          ) : (
-                            <span className="text-amber-700 font-semibold flex items-center space-x-1">
-                              <span>⚠️ 지원자 미배정</span>
-                              {onOpenBanganTab && (
-                                <button
-                                  onClick={onOpenBanganTab}
-                                  className="text-purple-700 underline font-bold ml-1 hover:text-purple-900 inline-flex items-center"
-                                >
-                                  <span>순번 지정하기</span>
-                                  <ArrowRight className="w-3 h-3 ml-0.5" />
-                                </button>
-                              )}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-[11px] text-purple-700 font-bold bg-white px-2 py-1 rounded-md border border-purple-200 block">
-                        {tomorrow.supportShift?.badge || '8+1 지원'}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-slate-400 text-center py-8">익일 데이터가 없습니다.</p>
-            )}
-          </div>
+        <div className={mobileDayTab === 'tomorrow' ? 'block' : 'hidden md:block'}>
+          {renderDayCard(tomorrow || null, true, tomorrowBangan)}
         </div>
       </div>
 
-      {/* Personal 14-Day Calendar Look-up */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+      {/* 3. Personal 14-Day Schedule Look-up (Galaxy S25 360px optimized) */}
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 sm:p-5 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center space-x-2">
-            <Search className="w-5 h-5 text-brand-600" />
-            <h3 className="text-base font-bold text-slate-900">내 14일 근무 일정 및 캘린더 동기화</h3>
+            <Search className="w-5 h-5 text-brand-600 shrink-0" />
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-950">
+                내 14일 근무 일정 · 캘린더 동기화
+              </h3>
+              <p className="text-xs text-slate-500 font-medium">
+                날짜 카드를 탭하면 해당일 전체 교대조를 바로 확인합니다
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <select
               value={selectedSlot}
               onChange={(e) => setSelectedSlot(Number(e.target.value))}
-              className="text-xs font-semibold px-3 py-1.5 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+              aria-label="14일 근무 조회 대상자 선택"
+              className="flex-1 min-w-0 sm:flex-initial min-h-[44px] sm:min-h-[38px] text-sm sm:text-xs font-bold px-3 py-1.5 border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
             >
               {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((slot) => {
                 const s = today?.shifts.find((shift) => shift.slotNo === slot);
                 const name = s ? getName(s) : `Slot ${slot}`;
                 return (
                   <option key={slot} value={slot}>
-                    Slot {slot}: {name}
+                    S{slot} · {name}
+                    {currentUserSlotNo === slot ? ' (나)' : ''}
                   </option>
                 );
               })}
             </select>
 
             <button
+              type="button"
               onClick={() => {
                 if (currentMember) {
                   exportPersonalICalendar(schedule, selectedSlot, getName(currentMember));
                 }
               }}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-semibold transition-colors"
+              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center space-x-1.5 px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-extrabold transition-colors shrink-0 shadow-sm"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>.ics 다운로드</span>
+              <Download className="w-4 h-4" />
+              <span>.ics</span>
+              <span className="hidden sm:inline">다운로드</span>
             </button>
           </div>
         </div>
 
-        {/* 14 days grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-7 lg:grid-cols-14 gap-2">
-          {next14Days.map((d) => {
+        {/* 14-Day Grid — 2 crisp 7-day rows on Galaxy S25 (360px+), 14-col single row on xl */}
+        <div className="grid grid-cols-7 xl:grid-cols-[repeat(14,minmax(0,1fr))] gap-1 sm:gap-2">
+          {next14Days.map((d, idx) => {
             const shift = d.shifts.find((s) => s.slotNo === selectedSlot);
-            const isToday = d.dateStr === today?.dateStr;
+            const isSelectedDay = d.dateStr === today?.dateStr;
             const rawCode = shift?.shiftCode || 'X';
             const code = shift ? getCellShiftCode(shift, d.dateStr) : rawCode;
+            const dayNum = Number(d.dateStr.slice(8, 10));
+            const monthNum = Number(d.dateStr.slice(5, 7));
+            const showMonth = idx === 0 || dayNum === 1;
+            const rec = workRecordBySlot[`${d.dateStr}_${selectedSlot}`];
+            const leaveRec = rec?.leave;
+            const reliefRec = rec?.relief;
 
             return (
-              <div
+              <button
+                type="button"
                 key={d.dateStr}
-                className={`p-2.5 rounded-xl border text-center transition-all flex flex-col justify-between ${isToday ? 'border-brand-500 ring-2 ring-brand-400/20 bg-brand-50/30' : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
+                onClick={() => {
+                  setSelectedDateStr(d.dateStr);
+                  setMobileDayTab('today');
+                }}
+                className={`px-0.5 py-2 sm:p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-between min-h-[78px] sm:min-h-[90px] min-w-0 ${
+                  isSelectedDay
+                    ? 'border-brand-600 ring-2 ring-brand-500/40 bg-brand-50/70 shadow-sm'
+                    : leaveRec
+                    ? 'border-rose-300 bg-rose-50/60'
+                    : reliefRec
+                    ? 'border-indigo-300 bg-indigo-50/50'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
               >
-                <div>
-                  <span className="text-[10px] text-slate-400 font-semibold block">
-                    {d.dateStr.slice(5)}
+                <div className="leading-tight tabular-nums-strict">
+                  <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 block">
+                    {showMonth ? `${monthNum}/${dayNum}` : dayNum}
                   </span>
-                  <span className={`text-[11px] font-bold block ${d.dayOfWeek === 0 ? 'text-red-500' : d.dayOfWeek === 6 ? 'text-blue-500' : 'text-slate-700'}`}>
-                    {['일', '월', '화', '수', '목', '금', '토'][d.dayOfWeek]}
+                  <span
+                    className={`text-[10.5px] sm:text-[11px] font-bold block ${
+                      d.isHoliday || d.dayOfWeek === 0
+                        ? 'text-rose-600'
+                        : d.dayOfWeek === 6
+                        ? 'text-blue-600'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {DOW_LABELS[d.dayOfWeek]}
                   </span>
                 </div>
 
-                <div className="my-2">
-                  <span className={`inline-block w-8 h-8 leading-8 rounded-lg text-xs font-black border ${getShiftBadgeColor(code)}`}>
-                    {code}
-                  </span>
+                <div className="my-1 w-full flex flex-col items-center gap-0.5">
+                  {leaveRec ? (
+                    <span className="w-full max-w-[38px] py-0.5 rounded-md text-[10px] font-extrabold bg-rose-600 text-white leading-tight truncate">
+                      {formatShortLeave(leaveRec.sub_type)}
+                    </span>
+                  ) : (
+                    <span
+                      className={`inline-flex items-center justify-center w-full max-w-[36px] py-1 rounded-lg text-xs font-extrabold border leading-none ${getExcelBadgeStyle(
+                        code
+                      )}`}
+                    >
+                      {code}
+                    </span>
+                  )}
+                  {reliefRec && (
+                    <span className="w-full max-w-[38px] py-0.5 rounded text-[9.5px] font-extrabold bg-indigo-600 text-white leading-none truncate">
+                      +{reliefRec.relief_shift}대
+                    </span>
+                  )}
                 </div>
 
-                <span className="text-[10px] text-slate-400 truncate font-medium">
+                <span className="text-[10px] text-slate-500 truncate font-semibold hidden sm:block max-w-full">
                   {shift?.badge || (code === 'X' ? '휴무' : shift?.unit || '')}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>

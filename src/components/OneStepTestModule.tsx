@@ -91,51 +91,54 @@ export const OneStepTestModule: React.FC<OneStepTestModuleProps> = ({ engine }) 
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-4 sm:space-y-6 max-w-6xl mx-auto">
       {/* Hero Header */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
-          <div className="w-12 h-12 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-600">
-            <Cpu className="w-6 h-6" />
+      <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-start sm:items-center space-x-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-600 shrink-0">
+            <Cpu className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-              원스텝 종합 진단 및 전체 기능 전수 검증 모듈
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span>원스텝 종합 진단 및 전수 검증</span>
               {report && report.failedTests === 0 && (
-                <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  전체 통과 (무결점 100%)
+                <span className="px-2.5 py-0.5 text-[11px] sm:text-xs font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
+                  전체 통과 (100%)
                 </span>
               )}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
               2026/2027 365일 규칙엔진, 9칸 원형 큐 회전 수학, 대근 추천 공식, 실시간 제약 검증, 엑셀/iCal 생성 및 텔레그램 봇을 클릭 한 번으로 전수 진단합니다.
             </p>
           </div>
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={executeDiagnostics}
             disabled={isRunning}
-            className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
+            className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
           >
             <RotateCw className={`w-3.5 h-3.5 ${isRunning ? 'animate-spin' : ''}`} />
-            <span>{isRunning ? '진단 실행 중...' : '원스텝 전체 진단 재실행'}</span>
+            <span>{isRunning ? '진단 실행 중...' : '원스텝 진단 재실행'}</span>
           </button>
           <button
+            type="button"
             onClick={handleDownloadMarkdown}
             disabled={!report}
-            className="px-3 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1"
+            className="min-h-[40px] sm:min-h-0 px-3 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1"
             title="진단 보고서 마크다운(.md) 다운로드"
           >
             <Download className="w-3.5 h-3.5" />
             <span>보고서 (.md)</span>
           </button>
           <button
+            type="button"
             onClick={handleDownloadJSON}
             disabled={!report}
-            className="px-3 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1"
+            className="min-h-[40px] sm:min-h-0 px-3 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1"
             title="진단 보고서 JSON 다운로드"
           >
             <FileText className="w-3.5 h-3.5" />
@@ -220,12 +223,12 @@ export const OneStepTestModule: React.FC<OneStepTestModuleProps> = ({ engine }) 
                       <XCircle className="w-5 h-5 text-rose-500" />
                     )}
                   </div>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <span className="font-mono text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 shrink-0">
                         {t.id}
                       </span>
-                      <span className="text-[11px] font-bold text-slate-400">| {t.category}</span>
+                      <span className="text-[11px] font-bold text-slate-400 shrink-0">| {t.category}</span>
                       <h4 className="font-bold text-slate-900 text-sm">{t.name}</h4>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">{t.description}</p>

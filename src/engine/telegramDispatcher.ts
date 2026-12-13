@@ -195,20 +195,22 @@ export function handleTelegramCommand(
         };
       }
 
-      // Calculate Top 3 recommendations for slot 1 as demo or current user
+      // Calculate Top 3 recommendations using the 2026 WTMS710 100-point engine
       const requesterSlot = 3; // 박경욱
       const candidates = calculateReliefCandidates(schedule, targetDate, requesterSlot, {}, {}, overrides);
       const top3 = candidates.filter((c) => c.isEligible).slice(0, 3);
 
-      let text = `🚨 [대근 요청 알림]\n`;
+      let text = `🚨 [대근 요청 알림 — 8h 타임라인 제약 검증]\n`;
       text += `• 일자: ${targetDate}\n`;
       text += `• 요청자: ${getName(requesterSlot, '박경욱')} (Slot 3)\n`;
       text += `• 사유: ${reason}\n\n`;
-      text += `⭐ 추천 대근 순위 (규칙 적합도 점수순):\n`;
+      text += `⭐ 추천 대근 Top 3 (2026 실데이터 100점 알고리즘):\n`;
 
       top3.forEach((c, idx) => {
-        text += `  ${idx + 1}순위: ${getName(c.slotNo, c.memberName)} (적합점수: ${c.score}점)\n`;
-        text += `    - 위상 11: ${c.isPhase11 ? 'O (+100)' : 'X'}, 동일 호기: ${c.sameUnit ? 'O (+50)' : 'X'}\n`;
+        const tierLabel =
+          c.tier === 'SAFE_52H' ? '🟢52h안전' : c.tier === 'FLEX_56H' ? '🔵56h탄력' : '🟠64h주의';
+        text += `  ${idx + 1}순위: ${getName(c.slotNo, c.memberName)} (${c.score}점 · ${tierLabel})\n`;
+        text += `    - ${c.patternLabel} | 48h ${c.metrics.maxShiftsIn48h}/3직 · 7일 ${c.metrics.maxHoursIn7d}h · 90일 주평균 ${c.metrics.avgWeeklyHoursIn90d}h\n`;
       });
 
       return {

@@ -7,6 +7,9 @@ import {
 } from '../engine/holidays';
 import { runScenarioSimulation } from '../engine/scenarioEngine';
 import { ShiftEngine } from '../engine/shiftEngine';
+import { WorkRecord } from '../engine/reliefEngine';
+import { AdminSeedImporter } from './AdminSeedImporter';
+import { AuthSessionState } from '../services/authService';
 import {
   seedAllMasterDataToDb,
   saveSingleRemoteSlot,
@@ -60,6 +63,10 @@ export interface SlotMemberAdminProps {
   onRoleChange?: (role: UserRole) => void;
   slotMembers?: SlotMemberData[];
   onUpdateSlotMembers?: (members: SlotMemberData[]) => void;
+  workRecords?: WorkRecord[];
+  onWorkRecordsChange?: (records: WorkRecord[]) => void;
+  authSession?: AuthSessionState;
+  onOpenAuthModal?: () => void;
 }
 
 export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
@@ -71,6 +78,10 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
   onRoleChange,
   slotMembers,
   onUpdateSlotMembers,
+  workRecords = [],
+  onWorkRecordsChange,
+  authSession,
+  onOpenAuthModal,
 }) => {
   // Pure display name helper placed upfront to prevent unhoisted ReferenceError
   const getDisplayName = (slotNo: number, name: string) => {
@@ -108,7 +119,7 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
 
   // Active Sub-Tab
   const [activeSubTab, setActiveSubTab] = useState<
-    'slots' | 'eight_plus' | 'holidays' | 'simulate'
+    'slots' | 'eight_plus' | 'holidays' | 'simulate' | 'seed_2026'
   >('slots');
 
   // ---------------------------------------------------------------------------
@@ -905,47 +916,49 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Top Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-purple-950 to-slate-900 text-white rounded-2xl p-6 shadow-lg border border-slate-700">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center space-x-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-purple-600/30 border border-purple-400/40 flex items-center justify-center text-purple-300">
-              <Shield className="w-6 h-6" />
+      <div className="bg-gradient-to-r from-slate-900 via-purple-950 to-slate-900 text-white rounded-2xl p-4 sm:p-6 shadow-lg border border-slate-700">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-start sm:items-center space-x-3">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-purple-600/30 border border-purple-400/40 flex items-center justify-center text-purple-300 shrink-0">
+              <Shield className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-purple-400 text-slate-950">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-black bg-purple-400 text-slate-950 shrink-0">
                   L3_ADMIN 전용 마스터 콘솔
                 </span>
                 <span className="text-xs text-purple-200 font-semibold">
                   원형 큐 84일 주기 · 인원 배정 · 8+1 및 공유 DB
                 </span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white mt-1">
+              <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white mt-1">
                 HP 슬롯 및 교대근무 총괄 관리
               </h1>
-              <p className="text-xs text-slate-300 mt-1">
+              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
                 1~4슬롯(3호기) / 5~9슬롯(4호기) 원형 큐 관리, 84일 주기 자동 시작일 산출, 기간 비중복 슬롯 관리, 공유 DB 영구 저장
               </p>
             </div>
           </div>
 
           {/* Action Buttons: Seed DB & Anonymize */}
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={handleSeedAllToDb}
               disabled={isSeedingDb}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center space-x-1.5 shadow-md transition-all hover:scale-105"
+              className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 shadow-md transition-all"
               title="현재 설정된 모든 데이터를 공유 DB(Supabase)에 즉시 저장"
             >
-              <Database className="w-3.5 h-3.5" />
+              <Database className="w-3.5 h-3.5 shrink-0" />
               <span>{isSeedingDb ? 'DB 저장 중...' : '공유 DB 전체 저장'}</span>
             </button>
 
             <button
+              type="button"
               onClick={onToggleAnonymize}
-              className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center space-x-1.5 transition-colors ${anonymize
+              className={`min-h-[40px] sm:min-h-0 px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center space-x-1.5 transition-colors ${anonymize
                 ? 'bg-purple-800 border-purple-500 text-purple-100'
                 : 'bg-slate-800 border-slate-600 text-slate-300 hover:bg-slate-700'
                 }`}
@@ -955,27 +968,30 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
           </div>
         </div>
 
-        {/* Sub-Tabs Navigation */}
-        <div className="mt-5 pt-3 border-t border-slate-700/80 flex flex-wrap gap-2 text-xs font-bold">
+        {/* Sub-Tabs Navigation (scrollable pill strip on mobile) */}
+        <div className="mt-4 sm:mt-5 pt-3 border-t border-slate-700/80 flex items-center overflow-x-auto no-scrollbar sm:flex-wrap gap-2 text-xs font-bold pb-0.5">
           {[
-            { id: 'slots', label: '1~9슬롯 원형 큐 및 인원 관리 (84일 주기)', icon: Users },
-            { id: 'eight_plus', label: '8+1 지원조 설정 & 결원 백업인원', icon: Sparkles },
-            { id: 'holidays', label: '연도별 공휴일 관리 (DB 연동)', icon: Calendar },
-            { id: 'simulate', label: '근무표 시뮬레이션 및 확정 (Commit)', icon: PlayCircle },
+            { id: 'slots', label: '1~9슬롯 원형 큐·인원', fullLabel: '1~9슬롯 원형 큐 및 인원 관리 (84일 주기)', icon: Users },
+            { id: 'eight_plus', label: '8+1 지원·백업', fullLabel: '8+1 지원조 설정 & 결원 백업인원', icon: Sparkles },
+            { id: 'holidays', label: '연도별 공휴일', fullLabel: '연도별 공휴일 관리 (DB 연동)', icon: Calendar },
+            { id: 'simulate', label: '시뮬레이션·확정', fullLabel: '근무표 시뮬레이션 및 확정 (Commit)', icon: PlayCircle },
+            { id: 'seed_2026', label: '2026 JSON 임포트', fullLabel: '2026 휴가·대근 JSON 임포트', icon: Database },
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeSubTab === tab.id;
             return (
               <button
+                type="button"
                 key={tab.id}
                 onClick={() => setActiveSubTab(tab.id as any)}
-                className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl transition-all ${isActive
+                className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl transition-all whitespace-nowrap shrink-0 min-h-[40px] sm:min-h-0 ${isActive
                   ? 'bg-purple-600 text-white shadow-md'
                   : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
                   }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">{tab.label}</span>
+                <span className="hidden sm:inline">{tab.fullLabel}</span>
               </button>
             );
           })}
@@ -1066,7 +1082,7 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
             </div>
 
             {/* 9 Slots Circular Grid Cards for the Target Date */}
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-9 gap-3">
+            <div className="mt-4 sm:mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2.5 sm:gap-3">
               {rotatedQueueSlots.map((slotItem) => {
                 const displaySlotNo = slotItem.displaySlotNo; // 1 ~ 9
                 const is3U = slotItem.displayUnit === '3호기';
@@ -1190,8 +1206,112 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
                 </div>
               )}
 
-            {/* Table */}
-            <div className="overflow-x-auto">
+            {/* Mobile Member Cards List */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {members
+                .slice()
+                .sort((a, b) => a.slotNo - b.slotNo || a.workStartDate.localeCompare(b.workStartDate))
+                .map((m) => {
+                  const is3U = m.slotNo <= 4;
+                  const displayName = getDisplayName(m.slotNo, m.name);
+                  const conflicts = getConflictingMembers(
+                    m.id,
+                    m.slotNo,
+                    m.workStartDate,
+                    m.workEndDate
+                  );
+                  const hasConflict = conflicts.length > 0;
+                  const conflictNames = conflicts.map((c) => `'${c.name}'`).join(', ');
+                  const assigned = rotatedQueueSlots.find((s) => s.member.name === m.name);
+
+                  return (
+                    <div
+                      key={`mob-${m.id}`}
+                      className={`p-4 space-y-2.5 ${hasConflict ? 'bg-rose-50/50' : 'bg-white'}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-black font-mono ${
+                              is3U ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            Slot {m.slotNo}
+                          </span>
+                          <span className="text-xs font-bold text-slate-600">{m.unit}</span>
+                          <span className="text-sm font-extrabold text-slate-900">{displayName}</span>
+                          {hasConflict && (
+                            <span className="text-[10px] px-1.5 py-0.5 bg-rose-600 text-white font-extrabold rounded">
+                              기간 중복
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center space-x-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditMember(m)}
+                            className="min-h-[36px] px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold"
+                          >
+                            수정
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMember(m.id)}
+                            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                            aria-label="이력 삭제"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {assigned && (
+                        <div className="text-[11px] text-indigo-700 font-bold">
+                          ↳ 기준일({targetDate}): S{assigned.displaySlotNo} ({assigned.displayUnit})
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-1 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                        <div className="flex items-center justify-between font-mono">
+                          <span className="text-slate-400 font-sans">근무 기간</span>
+                          <span className="font-bold text-slate-800">
+                            {m.workStartDate} ~ {m.workEndDate === '9999-12-31' ? '계속' : m.workEndDate}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-slate-200/70 text-[11px] font-mono">
+                          <span className="inline-flex items-center space-x-1">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            <span>{m.phone}</span>
+                          </span>
+                          <span className="inline-flex items-center space-x-1 text-sky-700 font-semibold">
+                            <Send className="w-3 h-3 text-sky-500" />
+                            <span>{m.telegramId}</span>
+                          </span>
+                          <span className="inline-flex items-center space-x-1 break-all">
+                            <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span>{m.email}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      {hasConflict ? (
+                        <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-semibold">
+                          <span className="font-black text-rose-700">⚠️ 기간 중복: </span>
+                          '{m.name}' 님과 {conflictNames} 님의 근무 기간이 겹칩니다.
+                        </div>
+                      ) : (
+                        <div className="text-xs text-slate-600">
+                          <span className="font-bold text-slate-500">비고: </span>
+                          {m.terminationReason || '정상 근무'}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-xs">
                 <thead className="bg-slate-100 font-bold text-slate-700">
                   <tr>
@@ -1737,11 +1857,34 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
       )}
 
       {/* =========================================================================
+          TAB 5: 2026 Leave & Relief JSON Seed Importer (RLS Protected)
+      ========================================================================= */}
+      {activeSubTab === 'seed_2026' && onWorkRecordsChange && (
+        <AdminSeedImporter
+          workRecords={workRecords}
+          onWorkRecordsChange={onWorkRecordsChange}
+          isAdmin={currentRole === 'L3_ADMIN'}
+          authSession={authSession}
+          onOpenAuthModal={onOpenAuthModal}
+        />
+      )}
+
+      {/* =========================================================================
           MODAL: Member Add / Edit with Period Overlap Validation
       ========================================================================= */}
       {editingMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => {
+            setEditingMember(null);
+            setOriginalEditingMember(null);
+          }}
+        >
+          <div
+            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto safe-bottom"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between border-b pb-3">
               <div>
                 <h4 className="font-extrabold text-slate-900 text-sm flex items-center gap-1.5">
@@ -1755,8 +1898,10 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setEditingMember(null)}
-                className="p-1 text-slate-400 hover:text-slate-600"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                aria-label="닫기"
               >
                 ✕
               </button>
@@ -1769,7 +1914,7 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="font-bold text-slate-700 block mb-1">성명:</label>
                 <input
@@ -1831,7 +1976,7 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
                 />
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="font-bold text-slate-700 block mb-1">이메일 계정:</label>
                 <input
                   type="email"
@@ -1871,7 +2016,7 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
                 />
               </div>
 
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="font-bold text-slate-700 block mb-1">근무 종료 사유 / 비고:</label>
                 <input
                   type="text"
@@ -1925,7 +2070,7 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
       {/* Database Operation Floating Toast */}
       {dbNotification && (
         <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center space-x-2.5 px-4 py-3 rounded-xl shadow-2xl border text-xs sm:text-sm font-bold transition-all animate-in fade-in slide-in-from-bottom-2 duration-200 ${
+          className={`fixed bottom-20 md:bottom-6 inset-x-4 md:inset-x-auto md:right-6 z-50 flex items-center space-x-2.5 px-4 py-3 rounded-xl shadow-2xl border text-xs sm:text-sm font-bold transition-all animate-in fade-in slide-in-from-bottom-2 duration-200 ${
             dbNotification.type === 'success'
               ? 'bg-slate-900/95 border-emerald-500/80 text-emerald-300 shadow-emerald-950/40'
               : 'bg-slate-900/95 border-rose-500/80 text-rose-300 shadow-rose-950/40'

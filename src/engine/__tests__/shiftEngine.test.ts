@@ -248,4 +248,180 @@ describe('RadShift_K34 Deterministic Shift Engine Tests', () => {
       expect(rep.failedTests).toBe(0);
     });
   });
+
+  describe('2026 WTMS710 Relief Engine & 2027 DB->DC Strategy Optimizer', () => {
+    it('should block same-day N -> D, 48h > 3 shifts, 7d > 64h, and rank 100-pt candidates properly', async () => {
+      const { recommendReliefCandidates, toSlotIndex } = await import('../reliefEngine');
+      const dayIdx = 100;
+
+      // Worker 1: already worked N on dayIdx -> attempting D must be rejected (N -> D)
+      const wND = {
+        id: 'w-nd',
+        name: 'ND차단',
+        slotNo: 1,
+        unitOnDate: 3 as const,
+        isAvailableOnDate: true,
+        cyclePhase: 8,
+        ownShiftOnDate: 'N' as const,
+        workedSlotIndices: new Set([toSlotIndex(dayIdx, 'N')]),
+        recent90dReliefCount: 0,
+        recent90dLeaveCount: 0,
+      };
+
+      // Worker 2: phase 3 (own A, prev X), same unit 3 -> top score (30 unit + 30 pattern + 20 weekly + 10 48h + 5 fairness = 95)
+      const wBest = {
+        id: 'w-best',
+        name: '최적후보',
+        slotNo: 2,
+        unitOnDate: 3 as const,
+        isAvailableOnDate: true,
+        cyclePhase: 3,
+        ownShiftOnDate: 'A' as const,
+        workedSlotIndices: new Set([toSlotIndex(dayIdx, 'A')]),
+        recent90dReliefCount: 2,
+        recent90dLeaveCount: 2,
+      };
+
+      // Worker 3: already has 3 shifts in 48h window -> 4th shift must be blocked
+      const w48h = {
+        id: 'w-48h',
+        name: '48시간초과',
+        slotNo: 4,
+        unitOnDate: 3 as const,
+        isAvailableOnDate: true,
+        cyclePhase: 4,
+        ownShiftOnDate: 'A' as const,
+        workedSlotIndices: new Set([
+          toSlotIndex(dayIdx - 1, 'D'),
+          toSlotIndex(dayIdx - 1, 'A'),
+          toSlotIndex(dayIdx, 'A'),
+        ]),
+        recent90dReliefCount: 0,
+        recent90dLeaveCount: 0,
+      };
+
+      const res = recommendReliefCandidates(
+        { date: '2026-04-08', targetShift: 'D', targetUnit: 3, absentWorkerId: 'slot-3' },
+        dayIdx,
+        [wND, wBest, w48h]
+      );
+
+      const best = res.find((r) => r.workerId === 'w-best')!;
+      const nd = res.find((r) => r.workerId === 'w-nd')!;
+      const over48 = res.find((r) => r.workerId === 'w-48h')!;
+
+      expect(best.eligible).toBe(true);
+      expect(best.score).toBe(95);
+      expect(best.tier).toBe('SAFE_52H');
+      expect(nd.eligible).toBe(false);
+      expect(nd.rejectReason).toContain('N → D');
+      expect(over48.eligible).toBe(false);
+      expect(over48.rejectReason).toContain('48시간');
+    });
+
+    it('should simulate DB->DC leverage, AuditGuard, and auto-generate 0-violation 2027 plan', async () => {
+      const {
+        SAMPLE_GENERIC_DC_PROFILE,
+        calcReliefPay,
+        simulateDcStrategy,
+        generateOptimalDcPlan,
+        auditDcPlanConstraints,
+      } = await import('../dcStrategyEngine');
+
+      expect(calcReliefPay('A', 20000)).toBe(260000); // 13h * 20,000
+      expect(calcReliefPay('D', 20000)).toBe(240000); // 12h * 20,000
+
+      const schedule2027 = engine.generateSchedule('2027-01-01', '2027-12-31', 'NORMAL_9');
+      const actions = generateOptimalDcPlan(schedule2027, 5, 'Q2', 2.5, 6);
+      const reliefs = actions
+        .filter((a) => a.actionType === 'PLANNED_RELIEF' && a.reliefShift)
+        .map((a) => ({ date: a.date, shift: a.reliefShift!, compMode: a.compMode }));
+
+      expect(reliefs.length).toBeGreaterThanOrEqual(24);
+
+      const audit = auditDcPlanConstraints(schedule2027, 5, 'Q2', actions);
+      expect(audit.isValid).toBe(true);
+      expect(audit.ndViolations).toEqual([]);
+      expect(audit.over48hDates).toEqual([]);
+      expect(audit.over7dDates).toEqual([]);
+      expect(audit.over90dDates).toEqual([]);
+      expect(audit.preConversionNightLeaveWarnings).toEqual([]);
+
+      const sim = simulateDcStrategy(SAMPLE_GENERIC_DC_PROFILE, reliefs, 'Q2', 'B_DROP', 0.06);
+      expect(sim.dbGainFromRelief).toBeGreaterThan(0);
+      expect(sim.auditStatus).toBe('SAFE');
+      expect(sim.leverageRatio).toBeCloseTo(SAMPLE_GENERIC_DC_PROFILE.payoutRateE.Q2 * 4, 1);
+    });
+
+    it('should pseudonymize PII and mask sensitive leave reasons while keeping relief scores identical', async () => {
+      const {
+        sanitizeWorkRecordsForStorage,
+        maskSensitiveLeaveSubType,
+        resolveWorkerDisplayName,
+      } = await import('../../utils/privacy');
+      const { calculateReliefCandidates } = await import('../reliefEngine');
+
+      const rawRecords = [
+        {
+          id: 't1',
+          date: '2026-06-10',
+          worker_name: '홍길동',
+          slot_no: 2,
+          record_type: 'LEAVE' as const,
+          sub_type: '질병휴가',
+          time_range: null,
+          relief_shift: null,
+          own_scheduled_shift: 'D',
+          unit_no: 3 as const,
+          matched_counterpart: '김철수',
+          status: 'APPROVED' as const,
+        },
+        {
+          id: 't2',
+          date: '2026-06-10',
+          worker_name: '김철수',
+          slot_no: 3,
+          record_type: 'RELIEF' as const,
+          sub_type: '대근/특근',
+          time_range: '08:00~16:00',
+          relief_shift: 'D' as const,
+          own_scheduled_shift: 'A',
+          unit_no: 3 as const,
+          matched_counterpart: '홍길동',
+          status: 'APPROVED' as const,
+        },
+      ];
+
+      const sanitized = sanitizeWorkRecordsForStorage(rawRecords, {
+        pseudonymizeNames: true,
+        generalizeSensitiveLeaves: true,
+      });
+
+      expect(sanitized[0].worker_name).toBe('HP-02');
+      expect(sanitized[0].matched_counterpart).toBe('HP-03');
+      expect(sanitized[0].sub_type).toBe('휴가(비공개)');
+      expect(sanitized[1].worker_name).toBe('HP-03');
+      expect(sanitized[1].matched_counterpart).toBe('HP-02');
+
+      // Masking sensitive leave reasons for non-admin coworkers vs admin/self
+      expect(maskSensitiveLeaveSubType('질병휴가', { isAdmin: false, isOwnRecord: false })).toBe('휴가(비공개)');
+      expect(maskSensitiveLeaveSubType('돌봄휴가', { isAdmin: false, isOwnRecord: false })).toBe('휴가(비공개)');
+      expect(maskSensitiveLeaveSubType('연차휴가', { isAdmin: false, isOwnRecord: false })).toBe('연차휴가');
+      expect(maskSensitiveLeaveSubType('질병휴가', { isAdmin: true, isOwnRecord: false })).toBe('질병휴가');
+      expect(maskSensitiveLeaveSubType('질병휴가', { isAdmin: false, isOwnRecord: true })).toBe('질병휴가');
+      expect(maskSensitiveLeaveSubType('질병휴가', { isAdmin: true, forceMask: true })).toBe('휴가(비공개)');
+
+      // Dynamic name resolution for pseudonymized DB rows
+      expect(resolveWorkerDisplayName(2, 'HP-02', true, { 2: '손정기' })).toBe('HP-02');
+      expect(resolveWorkerDisplayName(2, 'HP-02', false, { 2: '손정기' })).toBe('손정기');
+
+      // Relief engine scores must remain 100% identical before and after pseudonymization
+      const sched2026 = engine.generateSchedule('2026-01-01', '2026-12-31', 'NORMAL_9');
+      const rawRes = calculateReliefCandidates(sched2026, '2026-06-15', 1, 'D', {}, rawRecords);
+      const anonRes = calculateReliefCandidates(sched2026, '2026-06-15', 1, 'D', {}, sanitized);
+      expect(anonRes.map((c) => ({ slot: c.slotNo, eligible: c.eligible, score: c.score }))).toEqual(
+        rawRes.map((c) => ({ slot: c.slotNo, eligible: c.eligible, score: c.score }))
+      );
+    });
+  });
 });

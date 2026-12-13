@@ -4,19 +4,31 @@ import { ShiftCode, Holiday } from '../engine/types';
 import { SlotMemberData } from '../components/SlotMemberAdmin';
 import { HOLIDAYS_2026, HOLIDAYS_2027 } from '../engine/holidays';
 
+export interface TableSchemaCheck {
+  table: string;
+  label: string;
+  exists: boolean;
+  rlsProtected?: boolean;
+  rowCount?: number;
+  error?: string;
+}
+
 export interface DbStatus {
   isConfigured: boolean;
   isConnected: boolean;
   pingMs?: number;
   url: string;
   message: string;
+  schemaChecks?: TableSchemaCheck[];
+  needsMigration?: boolean;
 }
 
 /**
- * Checks connection health with the shared Supabase PostgreSQL database
+ * Checks connection health and table schema status with the shared Supabase PostgreSQL database
  */
 export async function checkDbConnection(): Promise<DbStatus> {
-  const url = import.meta.env.VITE_SUPABASE_URL || '';
+  const rawUrl = import.meta.env.VITE_SUPABASE_URL || '';
+  const url = rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/$/, '');
 
   if (!isSupabaseConfigured) {
     return {
@@ -41,23 +53,74 @@ export async function checkDbConnection(): Promise<DbStatus> {
         isConnected: false,
         pingMs,
         url,
-        message: `DB 연결 실패: ${error.message} (complete_setup.sql 스크립트 실행 여부를 확인하세요)`,
+        message: `DB 연결 실패: ${error.message} (Supabase 프로젝트 활성화 및 complete_setup.sql 실행 여부를 확인하세요)`,
       };
     }
+
+    // Inspect core + new v1.6 Zero-Trust RLS tables (avoid head:true so missing tables surface cleanly)
+    const targetTables: Array<{ table: string; label: string; probeCol: string; rlsStrict?: boolean }> = [
+      { table: 'rotation_slots', label: '9슬롯 인원 (공용)', probeCol: 'slot_no' },
+      { table: 'shift_overrides', label: '2-Layer 수동변경 (공용)', probeCol: 'cell_key' },
+      { table: 'leave_relief_requests', label: '휴가·대근 신청 (RLS 보호)', probeCol: 'constraint_tier', rlsStrict: true },
+      { table: 'work_records_history', label: '2026~2027 근태 원장 (RLS 보호)', probeCol: 'relief_shift_key', rlsStrict: true },
+      { table: 'user_dc_strategy_profiles', label: '개인 DB→DC 설정 (본인전용 RLS)', probeCol: 'user_id', rlsStrict: true },
+      { table: 'user_dc_planned_actions', label: '개인 DC 대근플랜 (본인전용 RLS)', probeCol: 'id', rlsStrict: true },
+    ];
+
+    const schemaChecks: TableSchemaCheck[] = await Promise.all(
+      targetTables.map(async ({ table, label, probeCol, rlsStrict }) => {
+        const { count, error: tErr } = await supabase
+          .from(table)
+          .select(probeCol, { count: 'exact' })
+          .limit(1);
+        if (tErr) {
+          // 42501 on strict RLS tables means the table EXISTS and anon access is securely blocked!
+          if (tErr.code === '42501' && rlsStrict) {
+            return {
+              table,
+              label,
+              exists: true,
+              rlsProtected: true,
+            };
+          }
+          const isMissing =
+            tErr.code === '42P01' ||
+            tErr.code === '42703' ||
+            tErr.code === 'PGRST205' ||
+            tErr.message.includes('Could not find the table') ||
+            tErr.message.includes('does not exist');
+          return {
+            table,
+            label,
+            exists: !isMissing,
+            error: isMissing
+              ? '테이블/컬럼 미생성 (마이그레이션 SQL 실행 필요)'
+              : tErr.message,
+          };
+        }
+        return { table, label, exists: true, rowCount: count ?? 0 };
+      })
+    );
+
+    const needsMigration = schemaChecks.some((c) => !c.exists);
 
     return {
       isConfigured: true,
       isConnected: true,
       pingMs,
       url,
-      message: `공유 PostgreSQL 데이터베이스에 정상 연결되었습니다. (지연시간: ${pingMs}ms)`,
+      schemaChecks,
+      needsMigration,
+      message: needsMigration
+        ? `공유 DB 연결 성공(${pingMs}ms) — 단, Zero-Trust 개인정보 RLS 및 신규 테이블 적용을 위해 마이그레이션 SQL 실행이 필요합니다.`
+        : `공유 PostgreSQL DB 및 Zero-Trust 개인정보 RLS 스키마가 모두 정상 적용되었습니다. (지연시간: ${pingMs}ms)`,
     };
   } catch (err: any) {
     return {
       isConfigured: true,
       isConnected: false,
       url,
-      message: `네트워크 또는 엔드포인트 접근 오류: ${err.message}`,
+      message: `네트워크 또는 호스트 접근 오류: ${err.message} (Supabase 프로젝트가 일시중지/삭제되었거나 URL 오타인지 확인하세요)`,
     };
   }
 }

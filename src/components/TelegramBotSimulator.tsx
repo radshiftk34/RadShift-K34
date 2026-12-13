@@ -86,36 +86,37 @@ export const TelegramBotSimulator: React.FC<TelegramBotSimulatorProps> = ({ sche
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-4 sm:space-y-6">
       {/* Header Banner */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
-          <div className="w-12 h-12 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-600">
-            <Bot className="w-6 h-6" />
+      <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-start sm:items-center space-x-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-600 shrink-0">
+            <Bot className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-              텔레그램 단톡방 양방향 봇 시뮬레이터 (@RadShiftK34_Bot)
-              <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800">
-                Webhook & Cron 연동
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <span>텔레그램 양방향 봇 시뮬레이터</span>
+              <span className="px-2 py-0.5 text-[11px] sm:text-xs font-bold rounded-full bg-emerald-100 text-emerald-800 shrink-0">
+                Webhook & Cron
               </span>
             </h2>
-            <p className="text-xs text-slate-500">
-              Supabase Edge Function(telegram-webhook & daily-briefing-cron)과 대화형 텔레그램 모바일 UI 시뮬레이션
+            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+              Supabase Edge Function과 대화형 텔레그램 모바일 UI 시뮬레이션
             </p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={handleCronBriefing}
-          className="px-3.5 py-2 bg-gradient-to-r from-sky-500 to-brand-600 text-white rounded-xl text-xs font-bold hover:brightness-105 shadow-sm flex items-center gap-1.5"
+          className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3.5 py-2 bg-gradient-to-r from-sky-500 to-brand-600 text-white rounded-xl text-xs font-bold hover:brightness-105 shadow-sm flex items-center justify-center gap-1.5 shrink-0"
         >
-          <BellRing className="w-4 h-4" /> 매일 07:00 정기 브리핑 발송 테스트
+          <BellRing className="w-4 h-4 shrink-0" /> 07:00 정기 브리핑 발송 테스트
         </button>
       </div>
 
       {/* Simulated Mobile Telegram Screen */}
-      <div className="bg-slate-900 rounded-3xl p-4 shadow-2xl border-4 border-slate-700 max-w-md mx-auto flex flex-col h-[640px]">
+      <div className="bg-slate-900 rounded-2xl sm:rounded-3xl p-3 sm:p-4 shadow-2xl border-2 sm:border-4 border-slate-700 w-full max-w-md mx-auto flex flex-col h-[min(620px,68dvh)]">
         {/* Mock Telegram Header */}
         <div className="bg-slate-800/90 backdrop-blur rounded-2xl p-3 mb-3 flex items-center justify-between text-white border border-slate-700">
           <div className="flex items-center space-x-2.5">

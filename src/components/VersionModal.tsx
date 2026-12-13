@@ -11,37 +11,48 @@ export const VersionModal: React.FC<VersionModalProps> = ({ isOpen, onClose }) =
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-      <div className="max-w-2xl w-full bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm p-0 sm:p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="버전 및 시스템 업데이트 관리"
+    >
+      <div
+        className="max-w-2xl w-full bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90dvh]"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="bg-gradient-to-r from-brand-700 to-brand-600 px-6 py-5 text-white flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center font-black text-lg">
+        <div className="bg-gradient-to-r from-brand-700 to-brand-600 px-4 sm:px-6 py-4 sm:py-5 text-white flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/20 flex items-center justify-center font-black text-lg shrink-0">
               <Tag className="w-5 h-5 text-white" />
             </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="font-extrabold text-base">버전 및 시스템 업데이트 관리</span>
-                <span className="px-2 py-0.5 rounded-full text-xs font-black bg-white/20 text-white">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span className="font-extrabold text-sm sm:text-base">버전 및 업데이트 관리</span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-black bg-white/20 text-white shrink-0">
                   v{versionData.version}
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-900">
-                  L3 관리자 전용
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-900 shrink-0">
+                  L3 전용
                 </span>
               </div>
-              <p className="text-xs text-brand-100">{versionData.serviceName}</p>
+              <p className="text-xs text-brand-100 truncate">{versionData.serviceName}</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+            aria-label="닫기"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Current Build Meta Box */}
-        <div className="p-6 border-b border-slate-100 bg-slate-50/70">
+        <div className="p-4 sm:p-6 border-b border-slate-100 bg-slate-50/70">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="p-3 rounded-xl bg-white border border-slate-200">
               <span className="text-[10px] text-slate-400 font-semibold block uppercase">현재 버전</span>
@@ -115,14 +126,15 @@ export const VersionModal: React.FC<VersionModalProps> = ({ isOpen, onClose }) =
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+        <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 safe-bottom">
           <div className="flex items-center space-x-1 text-slate-400">
             <GitCommit className="w-3.5 h-3.5" />
             <span>최신 커밋: {versionData.gitCommit}</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl transition-colors"
+            className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl transition-colors"
           >
             확인 및 닫기
           </button>
