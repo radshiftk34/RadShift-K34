@@ -42,6 +42,13 @@ import {
   SlotMemberData,
   DEFAULT_SLOT_MEMBERS,
 } from './data/slotMembersData';
+import {
+  loadPersistedViewState,
+  savePersistedViewState,
+  resolveInitialTab,
+  readTabFromHash,
+  syncTabToHash,
+} from './utils/viewStatePersistence';
 
 export default function App() {
   const engine = useMemo(() => new ShiftEngine(), []);
@@ -67,22 +74,48 @@ export default function App() {
     [schedule2026, schedule2027, schedule2028]
   );
 
-  // UI State: Default to current year (2026 or 2027) based on today's real date
+  // UI State: Restore last viewed year, tab, and anonymize mode across browser refreshes
   const defaultYear = useMemo(() => {
     const curYear = new Date().getFullYear();
     return curYear === 2027 ? 2027 : 2026;
   }, []);
-  const [year, setYear] = useState<number>(defaultYear);
-  const [activeTab, setActiveTab] = useState<string>('matrix');
+  const initialViewState = useMemo(() => loadPersistedViewState(), []);
+  const [year, setYear] = useState<number>(() =>
+    initialViewState.year === 2026 || initialViewState.year === 2027
+      ? initialViewState.year
+      : defaultYear
+  );
+  const [activeTab, setActiveTab] = useState<string>(() => resolveInitialTab('matrix'));
   const [currentRole, setCurrentRole] = useState<UserRole>('L3_ADMIN');
   const [authSession, setAuthSession] = useState<AuthSessionState>(INITIAL_AUTH_STATE);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
-  const [anonymize, setAnonymize] = useState<boolean>(false);
+  const [anonymize, setAnonymize] = useState<boolean>(() => Boolean(initialViewState.anonymize));
   const [overrides, setOverrides] = useState<Record<string, ShiftCode>>({});
   const [workRecords, setWorkRecords] = useState<WorkRecord[]>(() => loadLocalWorkRecords());
   const [isVersionModalOpen, setIsVersionModalOpen] = useState<boolean>(false);
   const [isDbConnected, setIsDbConnected] = useState<boolean>(false);
   const [isDbModalOpen, setIsDbModalOpen] = useState<boolean>(false);
+
+  // Persist activeTab, year, and anonymize state + keep URL hash synced for refresh & back/forward
+  useEffect(() => {
+    syncTabToHash(activeTab);
+    savePersistedViewState({
+      activeTab: activeTab as any,
+      year,
+      anonymize,
+    });
+  }, [activeTab, year, anonymize]);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      const hashTab = readTabFromHash();
+      if (hashTab) {
+        setActiveTab(hashTab);
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
 
   const handleWorkRecordsChange = useCallback((nextRecords: WorkRecord[]) => {
     setWorkRecords(nextRecords);

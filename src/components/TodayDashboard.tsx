@@ -25,6 +25,11 @@ import {
   DEFAULT_SLOT_MEMBERS,
   getActiveMemberForSlot,
 } from '../data/slotMembersData';
+import {
+  loadPersistedViewState,
+  savePersistedViewState,
+  isValidDateStr,
+} from '../utils/viewStatePersistence';
 
 interface TodayDashboardProps {
   schedule: DaySchedule[];
@@ -77,19 +82,49 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
     return yearMatch?.dateStr || schedule[0]?.dateStr || `${year}-01-01`;
   }, [schedule, todayDateStr, year]);
 
-  const [selectedDateStr, setSelectedDateStr] = useState<string>(defaultDateStr);
-  const [selectedSlot, setSelectedSlot] = useState<number>(() =>
-    currentUserSlotNo && currentUserSlotNo >= 1 && currentUserSlotNo <= 9 ? currentUserSlotNo : 1
-  );
-  // Mobile segmented switcher (Today vs Tomorrow) to prevent long vertical scroll on Galaxy S25
-  const [mobileDayTab, setMobileDayTab] = useState<'today' | 'tomorrow'>('today');
+  const persisted = useMemo(() => loadPersistedViewState(), []);
 
-  // Auto-select logged-in user slot once auth session resolves
+  const [selectedDateStr, setSelectedDateStr] = useState<string>(() => {
+    if (
+      isValidDateStr(persisted.dashboardDate) &&
+      schedule.some((d) => d.dateStr === persisted.dashboardDate)
+    ) {
+      return persisted.dashboardDate;
+    }
+    return defaultDateStr;
+  });
+  const [selectedSlot, setSelectedSlot] = useState<number>(() => {
+    if (persisted.dashboardSlot && persisted.dashboardSlot >= 1 && persisted.dashboardSlot <= 9) {
+      return persisted.dashboardSlot;
+    }
+    return currentUserSlotNo && currentUserSlotNo >= 1 && currentUserSlotNo <= 9
+      ? currentUserSlotNo
+      : 1;
+  });
+  // Mobile segmented switcher (Today vs Tomorrow) to prevent long vertical scroll on Galaxy S25
+  const [mobileDayTab, setMobileDayTab] = useState<'today' | 'tomorrow'>(() =>
+    persisted.dashboardMobileDayTab === 'tomorrow' ? 'tomorrow' : 'today'
+  );
+
   useEffect(() => {
-    if (currentUserSlotNo && currentUserSlotNo >= 1 && currentUserSlotNo <= 9) {
+    savePersistedViewState({
+      dashboardDate: selectedDateStr,
+      dashboardSlot: selectedSlot,
+      dashboardMobileDayTab: mobileDayTab,
+    });
+  }, [selectedDateStr, selectedSlot, mobileDayTab]);
+
+  // Auto-select logged-in user slot once auth session resolves (only if user hasn't picked a persisted slot)
+  useEffect(() => {
+    if (
+      !persisted.dashboardSlot &&
+      currentUserSlotNo &&
+      currentUserSlotNo >= 1 &&
+      currentUserSlotNo <= 9
+    ) {
       setSelectedSlot(currentUserSlotNo);
     }
-  }, [currentUserSlotNo]);
+  }, [currentUserSlotNo, persisted.dashboardSlot]);
 
   // Sync when year changes from external controls
   const prevYearRef = useRef(year);

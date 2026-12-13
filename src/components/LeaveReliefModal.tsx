@@ -15,6 +15,11 @@ import { AuthSessionState } from '../services/authService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import { resolveWorkerDisplayName, maskSensitiveLeaveSubType } from '../utils/privacy';
 import {
+  loadPersistedViewState,
+  savePersistedViewState,
+  isValidDateStr,
+} from '../utils/viewStatePersistence';
+import {
   Check,
   Sparkles,
   Users,
@@ -83,16 +88,33 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
     return schedule[0]?.dateStr || '2026-01-01';
   }, [schedule, todayDateStr]);
 
-  const [subTab, setSubTab] = useState<'recommend' | 'history' | 'safety'>('recommend');
-  const [targetDateStr, setTargetDateStr] = useState<string>(defaultTargetDate);
+  const persisted = useMemo(() => loadPersistedViewState(), []);
+
+  const [subTab, setSubTab] = useState<'recommend' | 'history' | 'safety'>(() =>
+    persisted.leaveSubTab === 'history' || persisted.leaveSubTab === 'safety'
+      ? persisted.leaveSubTab
+      : 'recommend'
+  );
+  const [targetDateStr, setTargetDateStr] = useState<string>(() => {
+    if (
+      isValidDateStr(persisted.leaveTargetDate) &&
+      schedule.some((s) => s.dateStr === persisted.leaveTargetDate)
+    ) {
+      return persisted.leaveTargetDate;
+    }
+    return defaultTargetDate;
+  });
 
   useEffect(() => {
-    setTargetDateStr(defaultTargetDate);
-  }, [defaultTargetDate]);
+    savePersistedViewState({
+      leaveSubTab: subTab,
+      leaveTargetDate: targetDateStr,
+    });
+  }, [subTab, targetDateStr]);
 
   // Monthly Calendar Navigation
   const [calendarMonth, setCalendarMonth] = useState<string>(() =>
-    defaultTargetDate ? defaultTargetDate.slice(0, 7) : '2026-12'
+    targetDateStr ? targetDateStr.slice(0, 7) : '2026-12'
   );
 
   useEffect(() => {

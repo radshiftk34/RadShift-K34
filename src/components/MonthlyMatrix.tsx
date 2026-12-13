@@ -35,6 +35,11 @@ import {
 import { buildDynamicMasterMonths } from '../engine/dynamicScheduleService';
 import { WorkRecord } from '../engine/reliefEngine';
 import { maskSensitiveLeaveSubType } from '../utils/privacy';
+import {
+  loadPersistedViewState,
+  savePersistedViewState,
+  isValidDateStr,
+} from '../utils/viewStatePersistence';
 
 interface MonthlyMatrixProps {
   schedule: DaySchedule[];
@@ -72,21 +77,35 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
   const todayDay = today.getDate();
   const todayDateStr = `${todayYear}-${String(todayMonth).padStart(2, '0')}-${String(todayDay).padStart(2, '0')}`;
 
-  // Default to today's month if viewing that year, otherwise month 1
+  const persisted = useMemo(() => loadPersistedViewState(), []);
+
+  // Default to last viewed month, or today's month if viewing that year, otherwise month 1
   const [selectedMonth, setSelectedMonth] = useState<number>(() => {
+    if (persisted.matrixMonth && persisted.matrixMonth >= 1 && persisted.matrixMonth <= 12) {
+      return persisted.matrixMonth;
+    }
     if (year === todayYear) return todayMonth;
     return 1;
   });
 
-  // View mode: mobile defaults to 'calendar' (personal calendar + daily cards), desktop defaults to 'table'
-  const [viewMode, setViewMode] = useState<'table' | 'calendar'>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 'calendar' : 'table'
+  // View mode: restore last viewed mode, or mobile->'calendar' / desktop->'table'
+  const [viewMode, setViewMode] = useState<'table' | 'calendar'>(() => {
+    if (persisted.matrixViewMode === 'table' || persisted.matrixViewMode === 'calendar') {
+      return persisted.matrixViewMode;
+    }
+    return typeof window !== 'undefined' && window.innerWidth < 768 ? 'calendar' : 'table';
+  });
+  // Table readability density: restore last preference or default to 'comfortable'
+  const [tableDensity, setTableDensity] = useState<'comfortable' | 'compact'>(() =>
+    persisted.matrixDensity === 'compact' ? 'compact' : 'comfortable'
   );
-  // Table readability density: 'comfortable' (large legible cells) | 'compact' (all 31 days on wide screens)
-  const [tableDensity, setTableDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [showLegendMobile, setShowLegendMobile] = useState<boolean>(false);
-  const [selectedMemberId, setSelectedMemberId] = useState<string>('');
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(todayDateStr);
+  const [selectedMemberId, setSelectedMemberId] = useState<string>(
+    () => persisted.matrixSelectedMemberId || ''
+  );
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(() =>
+    isValidDateStr(persisted.matrixSelectedDate) ? persisted.matrixSelectedDate : todayDateStr
+  );
 
   // Touch-friendly cell inspection sheet (works on mobile & desktop for all roles)
   const [inspectedCell, setInspectedCell] = useState<{
@@ -122,7 +141,29 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     }
   }, [selectedMonth, year, todayYear, todayMonth, viewMode, tableDensity]);
 
-  const [unitFilter, setUnitFilter] = useState<'ALL' | '3U' | '4U' | 'SUPPORT'>('ALL');
+  const [unitFilter, setUnitFilter] = useState<'ALL' | '3U' | '4U' | 'SUPPORT'>(() => {
+    if (
+      persisted.matrixUnitFilter === 'ALL' ||
+      persisted.matrixUnitFilter === '3U' ||
+      persisted.matrixUnitFilter === '4U' ||
+      persisted.matrixUnitFilter === 'SUPPORT'
+    ) {
+      return persisted.matrixUnitFilter;
+    }
+    return 'ALL';
+  });
+
+  // Persist MonthlyMatrix view state for seamless refresh restoration
+  useEffect(() => {
+    savePersistedViewState({
+      matrixMonth: selectedMonth,
+      matrixViewMode: viewMode,
+      matrixDensity: tableDensity,
+      matrixUnitFilter: unitFilter,
+      matrixSelectedMemberId: selectedMemberId,
+      matrixSelectedDate: selectedCalendarDate,
+    });
+  }, [selectedMonth, viewMode, tableDensity, unitFilter, selectedMemberId, selectedCalendarDate]);
 
   // Editing state for Admin Palette Modal
   const [editingCell, setEditingCell] = useState<{

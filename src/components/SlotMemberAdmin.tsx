@@ -11,6 +11,10 @@ import { WorkRecord } from '../engine/reliefEngine';
 import { AdminSeedImporter } from './AdminSeedImporter';
 import { AuthSessionState } from '../services/authService';
 import {
+  loadPersistedViewState,
+  savePersistedViewState,
+} from '../utils/viewStatePersistence';
+import {
   seedAllMasterDataToDb,
   saveSingleRemoteSlot,
   deleteRemoteSlot,
@@ -117,10 +121,26 @@ export const SlotMemberAdmin: React.FC<SlotMemberAdminProps> = ({
     );
   }
 
-  // Active Sub-Tab
+  // Active Sub-Tab (restored across refresh)
   const [activeSubTab, setActiveSubTab] = useState<
     'slots' | 'eight_plus' | 'holidays' | 'simulate' | 'seed_2026'
-  >('slots');
+  >(() => {
+    const saved = loadPersistedViewState().membersSubTab;
+    if (
+      saved === 'slots' ||
+      saved === 'eight_plus' ||
+      saved === 'holidays' ||
+      saved === 'simulate' ||
+      saved === 'seed_2026'
+    ) {
+      return saved;
+    }
+    return 'slots';
+  });
+
+  useEffect(() => {
+    savePersistedViewState({ membersSubTab: activeSubTab });
+  }, [activeSubTab]);
 
   // ---------------------------------------------------------------------------
   // 1. 기준일(Target Date) & 84일 주기 연동 상태: 오늘 날짜 기본 조회

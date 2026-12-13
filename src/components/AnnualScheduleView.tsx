@@ -27,6 +27,10 @@ import {
 import { DaySchedule, ShiftCode } from '../engine/types';
 import { isHoliday, getHolidayName } from '../engine/holidays';
 import { buildDynamicMasterMonths } from '../engine/dynamicScheduleService';
+import {
+  loadPersistedViewState,
+  savePersistedViewState,
+} from '../utils/viewStatePersistence';
 
 interface AnnualScheduleViewProps {
   schedule?: DaySchedule[];
@@ -57,7 +61,17 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
     }
   }, [initialYear]);
 
-  const [selectedMonthTab, setSelectedMonthTab] = useState<number | 'ALL'>('ALL');
+  const [selectedMonthTab, setSelectedMonthTab] = useState<number | 'ALL'>(() => {
+    const saved = loadPersistedViewState().annualMonthTab;
+    if (saved === 'ALL' || (typeof saved === 'number' && saved >= 1 && saved <= 12)) {
+      return saved;
+    }
+    return 'ALL';
+  });
+
+  useEffect(() => {
+    savePersistedViewState({ annualMonthTab: selectedMonthTab });
+  }, [selectedMonthTab]);
   const [showComparison, setShowComparison] = useState<boolean>(true);
   const [showCredit, setShowCredit] = useState<boolean>(true);
   const [showTimeline, setShowTimeline] = useState<boolean>(true);
