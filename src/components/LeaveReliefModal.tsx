@@ -57,6 +57,27 @@ interface LeaveReliefModalProps {
       compType: 'OT_PAY' | 'SWAP_CREDIT';
     }
   ) => void;
+  onApplyLeaveOnly?: (
+    targetDate: string,
+    requesterSlot: number,
+    reason: string,
+    meta?: {
+      leaveType: string;
+      targetShift: CoreShift;
+      compType: 'OT_PAY' | 'SWAP_CREDIT';
+    }
+  ) => void;
+  onApplyReliefOnly?: (
+    targetDate: string,
+    requesterSlot: number | null,
+    reliefSlot: number,
+    reason: string,
+    meta?: {
+      targetShift: CoreShift;
+      compType: 'OT_PAY' | 'SWAP_CREDIT';
+      linkLeaveRecordId?: string;
+    }
+  ) => void;
   overrides?: Record<string, ShiftCode>;
   onCancelOverride?: (overrideKey: string, recordId?: string) => void;
   onClearMonthRecords?: (yearMonth: string) => void;
@@ -71,6 +92,8 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
   authSession,
   onOpenAuthModal,
   onApplyRelief,
+  onApplyLeaveOnly,
+  onApplyReliefOnly,
   overrides = {},
   onCancelOverride,
   onClearMonthRecords,
@@ -359,8 +382,93 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
     }
   }, [eligibleCandidates, selectedReliefSlot]);
 
+  // Unmatched pending leaves (users registered leave first, waiting for relief assignment)
+  const unmatchedPendingLeaves = useMemo(() => {
+    const activeRecords = workRecords.filter((r) => r.status !== 'CANCELLED');
+    const leaves = activeRecords.filter((r) => r.record_type === 'LEAVE');
+    const reliefs = activeRecords.filter((r) => r.record_type === 'RELIEF');
+
+    return leaves
+      .filter((lv) => {
+        const hasPairedRelief = reliefs.some(
+          (rf) =>
+            rf.date === lv.date &&
+            ((lv.pair_id && rf.pair_id === lv.pair_id) ||
+              (lv.matched_counterpart &&
+                (rf.worker_name === lv.matched_counterpart ||
+                  `Slot ${rf.slot_no}` === lv.matched_counterpart)) ||
+              (rf.matched_counterpart &&
+                (lv.worker_name === rf.matched_counterpart ||
+                  `Slot ${lv.slot_no}` === rf.matched_counterpart)))
+        );
+        return !hasPairedRelief;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date) || a.slot_no - b.slot_no);
+  }, [workRecords]);
+
+  // Check if currently selected (targetDateStr, requesterSlot) already has an unmatched pending leave
+  const selectedPendingLeave = useMemo(
+    () =>
+      unmatchedPendingLeaves.find(
+        (lv) => lv.date === targetDateStr && lv.slot_no === requesterSlot
+      ),
+    [unmatchedPendingLeaves, targetDateStr, requesterSlot]
+  );
+
+  const handleLeaveOnlyConfirm = () => {
+    if (!onApplyLeaveOnly) return;
+    onApplyLeaveOnly(targetDateStr, requesterSlot, `${leaveType}: ${reason}`, {
+      leaveType,
+      targetShift: effectiveTargetShift,
+      compType,
+    });
+    setSuccessMessage(
+      `휴가(${leaveType}) 선등록 완료! (${targetDateStr} · ${getName(
+        requesterSlot,
+        requesterShift?.memberName || ''
+      )} [${effectiveTargetShift}]) — 아래 '대근 미배정 휴가' 목록에서 추후 대근자를 지정할 수 있습니다.`
+    );
+    setTimeout(() => setSuccessMessage(null), 5000);
+  };
+
+  const handleReliefOnlyConfirm = () => {
+    if (!selectedReliefSlot || !onApplyReliefOnly) return;
+    const selectedCandidate = candidates.find((c) => c.slotNo === selectedReliefSlot);
+    onApplyReliefOnly(
+      targetDateStr,
+      selectedPendingLeave ? selectedPendingLeave.slot_no : null,
+      selectedReliefSlot,
+      `${leaveType}: ${reason}`,
+      {
+        targetShift: effectiveTargetShift,
+        compType,
+        linkLeaveRecordId: selectedPendingLeave?.id,
+      }
+    );
+    setSuccessMessage(
+      selectedPendingLeave
+        ? `기존 선등록 휴가(${getName(
+            selectedPendingLeave.slot_no,
+            selectedPendingLeave.worker_name
+          )})에 대근자 ${getName(
+            selectedReliefSlot,
+            selectedCandidate?.memberName || ''
+          )} [${effectiveTargetShift}] 매칭 확정!`
+        : `대근 단독 지정 완료! (${targetDateStr} · ${getName(
+            selectedReliefSlot,
+            selectedCandidate?.memberName || ''
+          )} [${effectiveTargetShift}])`
+    );
+    setSelectedReliefSlot(null);
+    setTimeout(() => setSuccessMessage(null), 5000);
+  };
+
   const handleConfirm = () => {
     if (!selectedReliefSlot) return;
+    if (selectedPendingLeave && onApplyReliefOnly) {
+      handleReliefOnlyConfirm();
+      return;
+    }
     onApplyRelief(
       targetDateStr,
       requesterSlot,
@@ -1022,7 +1130,120 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
                 />
               </div>
             </div>
+
+            {/* Step 1 Standalone Leave Registration Bar */}
+            {onApplyLeaveOnly && (
+              <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="text-xs text-slate-600 font-semibold">
+                  {selectedPendingLeave ? (
+                    <span className="inline-flex items-center gap-1.5 text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg font-extrabold">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span>
+                        {targetDateStr} · {getName(requesterSlot, requesterShift?.memberName || '')} (
+                        {getSafeSubType(requesterSlot, selectedPendingLeave.sub_type)}) 휴가 선등록됨 — 아래 2단계에서 대근자를 지정해 주세요.
+                      </span>
+                    </span>
+                  ) : (
+                    <span>
+                      대근자가 아직 정해지지 않았다면 <strong>휴가만 먼저 등록</strong>한 뒤, 추후 대근자를 지정할 수 있습니다.
+                    </span>
+                  )}
+                </div>
+                {!selectedPendingLeave && (
+                  <button
+                    type="button"
+                    onClick={handleLeaveOnlyConfirm}
+                    className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm flex items-center justify-center space-x-1.5 shrink-0 transition-all"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>휴가만 먼저 등록 (대근 추후 지정)</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
+
+          {/* Pending Unmatched Leaves Queue (Multi-User Leave First -> Assign Relief Later) */}
+          {unmatchedPendingLeaves.length > 0 && (
+            <div className="bg-amber-50/70 p-3.5 sm:p-5 rounded-2xl border border-amber-300 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center space-x-2">
+                  <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                  <h3 className="text-xs sm:text-sm font-extrabold text-amber-950">
+                    대근 미배정 휴가 대기 목록 ({unmatchedPendingLeaves.length}건)
+                  </h3>
+                </div>
+                <span className="text-[11px] font-bold text-amber-800">
+                  카드를 선택하면 아래 2단계에서 해당 결원의 대근자를 바로 지정할 수 있습니다
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {unmatchedPendingLeaves.map((lv) => {
+                  const isActiveTarget =
+                    lv.date === targetDateStr && lv.slot_no === requesterSlot;
+                  const safeSub = getSafeSubType(lv.slot_no, lv.sub_type);
+                  const coreShift = mapShiftCodeToCore(lv.own_scheduled_shift) || 'D';
+                  return (
+                    <div
+                      key={lv.id}
+                      className={`p-3 rounded-xl border transition-all flex items-center justify-between gap-2 text-xs ${
+                        isActiveTarget
+                          ? 'bg-white border-brand-600 ring-2 ring-brand-500/40 shadow-sm'
+                          : 'bg-white border-amber-200 hover:border-amber-400'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="font-mono text-[11px] font-bold text-slate-500 tabular-nums-strict">
+                          {lv.date} {lv.weekday ? `(${lv.weekday})` : ''}
+                        </div>
+                        <div className="font-extrabold text-slate-950 truncate">
+                          S{lv.slot_no} {getName(lv.slot_no, lv.worker_name)}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 border border-rose-300 text-[10.5px] font-extrabold">
+                            {safeSub}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300 text-[10.5px] font-bold">
+                            결원 {coreShift}직
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTargetDateStr(lv.date);
+                            setRequesterSlot(lv.slot_no);
+                            setExplicitShiftOverride(coreShift);
+                            setLeaveType(lv.sub_type);
+                            setSelectedReliefSlot(null);
+                          }}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all ${
+                            isActiveTarget
+                              ? 'bg-brand-600 text-white'
+                              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                          }`}
+                        >
+                          {isActiveTarget ? '✓ 선택됨' : '대근 지정'}
+                        </button>
+                        {onCancelOverride && (
+                          <button
+                            type="button"
+                            onClick={() => onCancelOverride(`${lv.date}_${lv.slot_no}`, lv.id)}
+                            className="min-h-[28px] px-2 py-0.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-700 hover:bg-rose-50 text-[10.5px] font-bold"
+                          >
+                            휴가 취소
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Step 2: 100-Point Optimal Relief Recommendations */}
           <div className="bg-white p-3.5 sm:p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
@@ -1311,15 +1532,32 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleConfirm}
-                disabled={!selectedReliefSlot}
-                className="w-full sm:w-auto min-h-[48px] sm:min-h-[42px] px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm sm:text-xs font-extrabold disabled:opacity-40 disabled:pointer-events-none shadow-md flex items-center justify-center space-x-1.5 transition-all shrink-0"
-              >
-                <Check className="w-4 h-4" />
-                <span>대근 확정 및 원장·근무표 반영</span>
-              </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                {!selectedPendingLeave && onApplyReliefOnly && (
+                  <button
+                    type="button"
+                    onClick={handleReliefOnlyConfirm}
+                    disabled={!selectedReliefSlot}
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[42px] px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold disabled:opacity-40 disabled:pointer-events-none shadow-sm flex items-center justify-center space-x-1.5 transition-all"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>대근만 단독 지정</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleConfirm}
+                  disabled={!selectedReliefSlot}
+                  className="w-full sm:w-auto min-h-[48px] sm:min-h-[42px] px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm sm:text-xs font-extrabold disabled:opacity-40 disabled:pointer-events-none shadow-md flex items-center justify-center space-x-1.5 transition-all"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>
+                    {selectedPendingLeave
+                      ? '기존 휴가에 대근 매칭 확정'
+                      : '휴가+대근 동시 확정'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 

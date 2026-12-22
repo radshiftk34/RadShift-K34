@@ -361,6 +361,190 @@ export default function App() {
     });
   };
 
+  /**
+   * Register LEAVE / business trip / education ALONE (without assigning a relief worker yet).
+   * Enables multiple users to post their leaves first and assign relief later.
+   */
+  const handleApplyLeaveOnly = (
+    targetDate: string,
+    requesterSlot: number,
+    _reason: string,
+    meta?: {
+      leaveType: string;
+      targetShift: CoreShift;
+      compType: 'OT_PAY' | 'SWAP_CREDIT';
+    }
+  ) => {
+    const requesterKey = `${targetDate}_${requesterSlot}`;
+    const day = fullSchedule.find((d) => d.dateStr === targetDate);
+    const reqShift = day?.shifts.find((s) => s.slotNo === requesterSlot);
+    const origCode = (meta?.targetShift || reqShift?.shiftCode || 'D') as ShiftCode;
+    const targetShiftCore: CoreShift =
+      meta?.targetShift || (origCode === 'A' ? 'A' : origCode === 'N' ? 'N' : 'D');
+    const reqUnitNo: 3 | 4 =
+      reqShift?.unit === '3U' ? 3 : reqShift?.unit === '4U' ? 4 : requesterSlot <= 4 ? 3 : 4;
+    const dowStr = day ? ['일', '월', '화', '수', '목', '금', '토'][day.dayOfWeek] : '';
+
+    setOverrides((prev) => ({
+      ...prev,
+      [requesterKey]: '연차' as ShiftCode,
+    }));
+
+    saveRemoteOverride(
+      targetDate,
+      requesterSlot,
+      reqShift?.memberName || '',
+      reqShift?.shiftCode || targetShiftCore,
+      '연차' as ShiftCode,
+      `${meta?.leaveType || '연차휴가'} (대근 미배정)`
+    );
+
+    const leaveRecord: WorkRecord = {
+      id: `leave-${targetDate}-S${requesterSlot}-${Date.now()}`,
+      date: targetDate,
+      weekday: dowStr,
+      worker_name: reqShift?.memberName || `Slot ${requesterSlot}`,
+      slot_no: requesterSlot,
+      record_type: 'LEAVE',
+      sub_type: meta?.leaveType || '연차휴가',
+      time_range: null,
+      relief_shift: null,
+      own_scheduled_shift: reqShift?.shiftCode || targetShiftCore,
+      unit_no: reqUnitNo,
+      cycle_phase: reqShift?.phase ?? null,
+      matched_counterpart: null,
+      same_unit_match: null,
+      comp_type: meta?.compType || 'OT_PAY',
+      status: 'APPROVED',
+      pair_id: null,
+    };
+
+    setWorkRecords((prev) => {
+      const merged = mergeWorkRecords(prev, [leaveRecord]);
+      saveLocalWorkRecords(merged);
+      return merged;
+    });
+  };
+
+  /**
+   * Assign RELIEF separately — if the requester already has an unmatched LEAVE on targetDate,
+   * automatically links them with a shared pair_id; otherwise registers standalone RELIEF only.
+   */
+  const handleApplyReliefOnly = (
+    targetDate: string,
+    requesterSlot: number | null,
+    reliefSlot: number,
+    _reason: string,
+    meta?: {
+      targetShift: CoreShift;
+      compType: 'OT_PAY' | 'SWAP_CREDIT';
+      linkLeaveRecordId?: string;
+    }
+  ) => {
+    const reliefKey = `${targetDate}_${reliefSlot}`;
+    const day = fullSchedule.find((d) => d.dateStr === targetDate);
+    const reqShift =
+      requesterSlot != null ? day?.shifts.find((s) => s.slotNo === requesterSlot) : undefined;
+    const relShift = day?.shifts.find((s) => s.slotNo === reliefSlot);
+    const targetShiftCore: CoreShift = meta?.targetShift || 'D';
+    const origCode = targetShiftCore as ShiftCode;
+    const relUnitNo: 3 | 4 =
+      relShift?.unit === '3U' ? 3 : relShift?.unit === '4U' ? 4 : reliefSlot <= 4 ? 3 : 4;
+    const reqUnitNo: 3 | 4 =
+      reqShift?.unit === '3U'
+        ? 3
+        : reqShift?.unit === '4U'
+        ? 4
+        : requesterSlot != null
+        ? requesterSlot <= 4
+          ? 3
+          : 4
+        : relUnitNo;
+    const dowStr = day ? ['일', '월', '화', '수', '목', '금', '토'][day.dayOfWeek] : '';
+    const timeRange =
+      targetShiftCore === 'N'
+        ? '00:00~08:00'
+        : targetShiftCore === 'A'
+        ? '16:00~24:00'
+        : '08:00~16:00';
+
+    setOverrides((prev) => ({
+      ...prev,
+      [reliefKey]: origCode,
+    }));
+
+    saveRemoteOverride(
+      targetDate,
+      reliefSlot,
+      relShift?.memberName || '',
+      relShift?.shiftCode || 'X',
+      origCode,
+      requesterSlot != null
+        ? `대근 투입 [${targetShiftCore}] (결원: S${requesterSlot})`
+        : `대근 단독 투입 [${targetShiftCore}]`
+    );
+
+    const ts = Date.now();
+    setWorkRecords((prev) => {
+      // Find existing unmatched LEAVE record to link if requested
+      const existingLeave = prev.find(
+        (r) =>
+          r.status !== 'CANCELLED' &&
+          r.record_type === 'LEAVE' &&
+          r.date === targetDate &&
+          (meta?.linkLeaveRecordId
+            ? r.id === meta.linkLeaveRecordId
+            : requesterSlot != null && r.slot_no === requesterSlot)
+      );
+
+      const pairId = existingLeave
+        ? existingLeave.pair_id || `pair-${targetDate}-S${existingLeave.slot_no}-S${reliefSlot}-${ts}`
+        : null;
+      const sameUnit = existingLeave ? existingLeave.unit_no === relUnitNo : reqUnitNo === relUnitNo;
+
+      const updatedBase = existingLeave
+        ? prev.map((r) =>
+            r.id === existingLeave.id
+              ? {
+                  ...r,
+                  matched_counterpart: relShift?.memberName || `Slot ${reliefSlot}`,
+                  same_unit_match: sameUnit,
+                  pair_id: pairId,
+                }
+              : r
+          )
+        : prev;
+
+      const reliefRecord: WorkRecord = {
+        id: `relief-${targetDate}-S${reliefSlot}-${targetShiftCore}-${ts}`,
+        date: targetDate,
+        weekday: dowStr,
+        worker_name: relShift?.memberName || `Slot ${reliefSlot}`,
+        slot_no: reliefSlot,
+        record_type: 'RELIEF',
+        sub_type: '대근/특근',
+        time_range: timeRange,
+        relief_shift: targetShiftCore,
+        own_scheduled_shift: relShift?.shiftCode || 'X',
+        unit_no: existingLeave ? existingLeave.unit_no : reqUnitNo,
+        cycle_phase: relShift?.phase ?? null,
+        matched_counterpart: existingLeave
+          ? existingLeave.worker_name
+          : requesterSlot != null
+          ? reqShift?.memberName || `Slot ${requesterSlot}`
+          : null,
+        same_unit_match: sameUnit,
+        comp_type: meta?.compType || 'OT_PAY',
+        status: 'APPROVED',
+        pair_id: pairId,
+      };
+
+      const merged = mergeWorkRecords(updatedBase, [reliefRecord]);
+      saveLocalWorkRecords(merged);
+      return merged;
+    });
+  };
+
   const handleCancelOverride = useCallback(
     (overrideKey: string, preferredRecordId?: string) => {
       const [dateStr] = overrideKey.split('_');
@@ -482,6 +666,7 @@ export default function App() {
             year={year}
             currentRole={currentRole}
             currentUserSlotNo={authSession.profile?.slotNo}
+            currentUserName={authSession.profile?.displayName}
             anonymize={anonymize}
             overrides={overrides}
             onApplyOverride={handleApplyOverride}
@@ -524,6 +709,7 @@ export default function App() {
             workRecords={workRecords}
             currentRole={currentRole}
             currentUserSlotNo={authSession.profile?.slotNo}
+            currentUserName={authSession.profile?.displayName}
           />
         )}
 
@@ -535,6 +721,8 @@ export default function App() {
             authSession={authSession}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
             onApplyRelief={handleApplyRelief}
+            onApplyLeaveOnly={handleApplyLeaveOnly}
+            onApplyReliefOnly={handleApplyReliefOnly}
             overrides={overrides}
             onCancelOverride={handleCancelOverride}
             onClearMonthRecords={handleClearMonthRecords}

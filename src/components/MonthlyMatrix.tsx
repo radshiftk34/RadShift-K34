@@ -44,6 +44,7 @@ interface MonthlyMatrixProps {
   year: number;
   currentRole: UserRole;
   currentUserSlotNo?: number;
+  currentUserName?: string | null;
   anonymize: boolean;
   overrides: Record<string, ShiftCode>;
   onApplyOverride: (key: string, newCode: ShiftCode, note?: string) => void;
@@ -59,6 +60,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
   year,
   currentRole,
   currentUserSlotNo,
+  currentUserName,
   anonymize,
   overrides,
   onApplyOverride,
@@ -310,6 +312,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     unitLabel: string;
     name: string;
     slotNo?: number;
+    originalSlotNo?: number;
     shifts: { dateStr: string; code: string; originalCode?: string; isOverridden: boolean; slotNo?: number }[];
     dCount: number;
     aCount: number;
@@ -328,6 +331,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
       unitLabel: mem.unitLabel,
       name: mem.name,
       slotNo: mem.slotNo,
+      originalSlotNo: mem.originalSlotNo ?? mem.slotNo,
       shifts: mem.shifts as any,
       dCount: mem.dCount,
       aCount: mem.aCount,
@@ -357,17 +361,88 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     return dynamicRows;
   }, [dynamicRows, unitFilter]);
 
-  // Keep selectedMemberId valid for Personal Calendar view (auto-select logged-in user's slot first)
-  const activeCalendarMember = useMemo(() => {
-    if (filteredRows.length === 0) return null;
-    const existing = filteredRows.find((r) => r.id === selectedMemberId);
-    if (existing) return existing;
-    if (currentUserSlotNo) {
-      const ownRow = filteredRows.find((r) => r.slotNo === currentUserSlotNo);
-      if (ownRow) return ownRow;
+  // Merge split rows belonging to the same person (e.g. 2027-03 이재겸 or 2027-04 임원택 unit move) into ONE Personal Calendar entry
+  const calendarMembers: DisplayRow[] = useMemo(() => {
+    const map = new Map<string, DisplayRow>();
+    for (const row of filteredRows) {
+      const personKey = `${row.name.trim()}__${row.originalSlotNo ?? row.slotNo ?? row.id}`;
+      const existing = map.get(personKey);
+      if (!existing) {
+        map.set(personKey, {
+          ...row,
+          id: personKey,
+          shifts: row.shifts.map((s) => ({ ...s })),
+        });
+      } else {
+        const shiftByDate = new Map(existing.shifts.map((s) => [s.dateStr, s]));
+        for (const s of row.shifts) {
+          const prev = shiftByDate.get(s.dateStr);
+          if (!prev || prev.code === '-' || prev.code === '') {
+            shiftByDate.set(s.dateStr, { ...s });
+          }
+        }
+        const mergedShifts = Array.from(shiftByDate.values()).sort((a, b) =>
+          a.dateStr.localeCompare(b.dateStr)
+        );
+        let dCount = 0;
+        let aCount = 0;
+        let nCount = 0;
+        for (const s of mergedShifts) {
+          if (['D', '3D', '4D', '3D*', '4D*', '일근'].includes(s.code)) dCount++;
+          else if (s.code === 'A') aCount++;
+          else if (['N', '3N'].includes(s.code)) nCount++;
+        }
+        map.set(personKey, {
+          ...existing,
+          unitLabel:
+            existing.unitLabel !== row.unitLabel
+              ? `${existing.unitLabel}→${row.unitLabel}`
+              : existing.unitLabel,
+          shifts: mergedShifts,
+          dCount,
+          aCount,
+          nCount,
+          totalWork: dCount + aCount + nCount,
+        });
+      }
     }
-    return filteredRows[0];
-  }, [filteredRows, selectedMemberId, currentUserSlotNo]);
+    return Array.from(map.values());
+  }, [filteredRows]);
+
+  const findLoggedInCalendarMember = (list: DisplayRow[]): DisplayRow | undefined => {
+    const cleanName = currentUserName?.trim();
+    if (cleanName) {
+      const byName = list.find((r) => r.name.trim() === cleanName);
+      if (byName) return byName;
+    }
+    if (currentUserSlotNo) {
+      const byBaseSlot = list.find((r) => r.originalSlotNo === currentUserSlotNo);
+      if (byBaseSlot) return byBaseSlot;
+      const byDisplaySlot = list.find((r) => r.slotNo === currentUserSlotNo);
+      if (byDisplaySlot) return byDisplaySlot;
+    }
+    return undefined;
+  };
+
+  // Auto-select logged-in user whenever auth identity resolves (unless user manually picked someone)
+  const hasManualMemberSelectionRef = useRef(false);
+  useEffect(() => {
+    if (hasManualMemberSelectionRef.current) return;
+    const ownRow = findLoggedInCalendarMember(calendarMembers);
+    if (ownRow && ownRow.id !== selectedMemberId) {
+      setSelectedMemberId(ownRow.id);
+    }
+  }, [calendarMembers, currentUserSlotNo, currentUserName]);
+
+  // Keep selectedMemberId valid for Personal Calendar view (auto-select logged-in user first)
+  const activeCalendarMember = useMemo(() => {
+    if (calendarMembers.length === 0) return null;
+    const existing = calendarMembers.find((r) => r.id === selectedMemberId);
+    if (existing) return existing;
+    const ownRow = findLoggedInCalendarMember(calendarMembers);
+    if (ownRow) return ownRow;
+    return calendarMembers[0];
+  }, [calendarMembers, selectedMemberId, currentUserSlotNo, currentUserName]);
 
   useEffect(() => {
     if (activeCalendarMember && activeCalendarMember.id !== selectedMemberId) {
@@ -714,8 +789,11 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const own = filteredRows.find((r) => r.slotNo === currentUserSlotNo);
-                      if (own) setSelectedMemberId(own.id);
+                      const own = findLoggedInCalendarMember(calendarMembers);
+                      if (own) {
+                        hasManualMemberSelectionRef.current = false;
+                        setSelectedMemberId(own.id);
+                      }
                     }}
                     className="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 text-[11px] font-extrabold hover:bg-brand-100"
                   >
@@ -742,7 +820,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
             </div>
 
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-              {filteredRows.map((row) => {
+              {calendarMembers.map((row) => {
                 const isSelected = activeCalendarMember?.id === row.id;
                 const displayName = getAnonymizedName(row.name, anonymize);
                 const dotColor =
@@ -755,7 +833,10 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                   <button
                     type="button"
                     key={row.id}
-                    onClick={() => setSelectedMemberId(row.id)}
+                    onClick={() => {
+                      hasManualMemberSelectionRef.current = true;
+                      setSelectedMemberId(row.id);
+                    }}
                     className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-[13px] font-extrabold whitespace-nowrap shrink-0 border transition-all min-h-[44px] ${
                       isSelected
                         ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
@@ -806,8 +887,9 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                   const isSat = day.dayOfWeek === 6;
                   const isHol = day.isHoliday;
                   const badgeStyle = getExcelBadgeStyle(code);
-                  const cellRec = activeCalendarMember.slotNo
-                    ? workRecordMap[`${day.dateStr}_${activeCalendarMember.slotNo}`]
+                  const lookupSlot = activeCalendarMember.originalSlotNo ?? activeCalendarMember.slotNo;
+                  const cellRec = lookupSlot
+                    ? workRecordMap[`${day.dateStr}_${lookupSlot}`]
                     : undefined;
                   const reliefRec = cellRec?.relief;
                   const leaveRec = cellRec?.leave;

@@ -42,6 +42,7 @@ interface TodayDashboardProps {
   workRecords?: WorkRecord[];
   currentRole?: UserRole;
   currentUserSlotNo?: number | null;
+  currentUserName?: string | null;
 }
 
 const DOW_LABELS = ['일', '월', '화', '수', '목', '금', '토'] as const;
@@ -57,6 +58,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
   workRecords = [],
   currentRole = 'L1_VIEWER',
   currentUserSlotNo,
+  currentUserName,
 }) => {
   // Current real-world date string (YYYY-MM-DD)
   const todayDateStr = useMemo(() => {
@@ -93,14 +95,29 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
     }
     return defaultDateStr;
   });
+  // Resolve logged-in user's base slot (by slotNo first, then by displayName in slotMembers)
+  const loggedInSlotNo = useMemo(() => {
+    if (currentUserSlotNo && currentUserSlotNo >= 1 && currentUserSlotNo <= 9) {
+      return currentUserSlotNo;
+    }
+    const cleanName = currentUserName?.trim();
+    if (cleanName) {
+      const matched = slotMembers.find((m) => m.name.trim() === cleanName);
+      if (matched && matched.slotNo >= 1 && matched.slotNo <= 9) {
+        return matched.slotNo;
+      }
+    }
+    return null;
+  }, [currentUserSlotNo, currentUserName, slotMembers]);
+
   const [selectedSlot, setSelectedSlot] = useState<number>(() => {
+    if (loggedInSlotNo) return loggedInSlotNo;
     if (persisted.dashboardSlot && persisted.dashboardSlot >= 1 && persisted.dashboardSlot <= 9) {
       return persisted.dashboardSlot;
     }
-    return currentUserSlotNo && currentUserSlotNo >= 1 && currentUserSlotNo <= 9
-      ? currentUserSlotNo
-      : 1;
+    return 1;
   });
+  const hasManualSlotPickRef = useRef(false);
   // Mobile segmented switcher (Today vs Tomorrow) to prevent long vertical scroll on Galaxy S25
   const [mobileDayTab, setMobileDayTab] = useState<'today' | 'tomorrow'>(() =>
     persisted.dashboardMobileDayTab === 'tomorrow' ? 'tomorrow' : 'today'
@@ -114,17 +131,12 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
     });
   }, [selectedDateStr, selectedSlot, mobileDayTab]);
 
-  // Auto-select logged-in user slot once auth session resolves (only if user hasn't picked a persisted slot)
+  // Always default to logged-in user's slot once auth session resolves (unless user manually picked another coworker)
   useEffect(() => {
-    if (
-      !persisted.dashboardSlot &&
-      currentUserSlotNo &&
-      currentUserSlotNo >= 1 &&
-      currentUserSlotNo <= 9
-    ) {
-      setSelectedSlot(currentUserSlotNo);
+    if (!hasManualSlotPickRef.current && loggedInSlotNo) {
+      setSelectedSlot(loggedInSlotNo);
     }
-  }, [currentUserSlotNo, persisted.dashboardSlot]);
+  }, [loggedInSlotNo]);
 
   // Sync when year changes from external controls
   const prevYearRef = useRef(year);
@@ -729,7 +741,10 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <select
               value={selectedSlot}
-              onChange={(e) => setSelectedSlot(Number(e.target.value))}
+              onChange={(e) => {
+                hasManualSlotPickRef.current = true;
+                setSelectedSlot(Number(e.target.value));
+              }}
               aria-label="14일 근무 조회 대상자 선택"
               className="flex-1 min-w-0 sm:flex-initial min-h-[44px] sm:min-h-[38px] text-sm sm:text-xs font-bold px-3 py-1.5 border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
             >
