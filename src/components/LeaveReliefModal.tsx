@@ -222,6 +222,8 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
   // Combine workRecords + overrides per date for calendar indicators
   const recordsByDate = useMemo(() => {
     const map: Record<string, { leaves: string[]; reliefs: string[] }> = {};
+    const recordedLeaveKeys = new Set<string>();
+    const recordedReliefKeys = new Set<string>();
     const add = (dateStr: string, kind: 'leaves' | 'reliefs', label: string) => {
       if (!map[dateStr]) map[dateStr] = { leaves: [], reliefs: [] };
       if (!map[dateStr][kind].includes(label)) {
@@ -233,9 +235,11 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
       if (r.status === 'CANCELLED') continue;
       const name = getName(r.slot_no, r.worker_name);
       if (r.record_type === 'LEAVE') {
+        recordedLeaveKeys.add(`${r.date}_${r.slot_no}`);
         const safeSub = getSafeSubType(r.slot_no, r.sub_type);
         add(r.date, 'leaves', `${name}(${safeSub.replace('휴가', '') || '휴가'})`);
       } else {
+        recordedReliefKeys.add(`${r.date}_${r.slot_no}`);
         add(r.date, 'reliefs', `${name}(${r.relief_shift || '대'})`);
       }
     }
@@ -248,9 +252,13 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
       const member = day?.shifts.find((s) => s.slotNo === slot);
       const memName = member ? getName(slot, member.memberName) : `S${slot}`;
       if (shiftCode === '연차') {
-        add(dStr, 'leaves', memName);
+        if (!recordedLeaveKeys.has(`${dStr}_${slot}`)) {
+          add(dStr, 'leaves', memName);
+        }
       } else if (shiftCode !== 'X') {
-        add(dStr, 'reliefs', `${memName}(${shiftCode})`);
+        if (!recordedReliefKeys.has(`${dStr}_${slot}`)) {
+          add(dStr, 'reliefs', `${memName}(${shiftCode})`);
+        }
       }
     });
 
@@ -854,7 +862,7 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
               <div>
                 <label className="font-extrabold text-slate-800 block mb-2">휴가 유형</label>
                 <div className="grid grid-cols-3 sm:flex sm:flex-wrap gap-1.5">
-                  {['연차휴가', '공가', '질병휴가', '돌봄휴가', '교육', '장기재직휴가'].map((type) => (
+                  {['연차휴가', '공가', '질병휴가', '돌봄휴가', '교육', '출장', '장기재직휴가'].map((type) => (
                     <button
                       key={type}
                       type="button"
@@ -905,7 +913,7 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
                   type="text"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="예: 개인 연차, 직무 교육 등"
+                  placeholder="예: 개인 연차, 직무 교육, 출장 등"
                   className="w-full min-h-[42px] sm:min-h-[34px] border border-slate-300 rounded-xl sm:rounded-lg px-3 py-2 text-sm sm:text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500 bg-white"
                 />
               </div>
@@ -1276,6 +1284,18 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {activeOverridesList.map((item) => {
                   const isLeave = item.shiftCode === '연차';
+                  const matchedLeaveRec = isLeave
+                    ? workRecords.find(
+                        (r) =>
+                          r.status !== 'CANCELLED' &&
+                          r.date === item.dateStr &&
+                          r.slot_no === item.slotNo &&
+                          r.record_type === 'LEAVE'
+                      )
+                    : undefined;
+                  const leaveLabel = matchedLeaveRec
+                    ? getSafeSubType(item.slotNo, matchedLeaveRec.sub_type)
+                    : '연차';
                   return (
                     <div
                       key={item.key}
@@ -1293,7 +1313,7 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
                               : 'bg-emerald-100 text-emerald-800 border-emerald-200'
                           }`}
                         >
-                          {isLeave ? '휴가 (연차)' : `대근 투입 [${item.shiftCode}]`}
+                          {isLeave ? `휴가 (${leaveLabel})` : `대근 투입 [${item.shiftCode}]`}
                         </span>
                       </div>
 
@@ -1301,6 +1321,7 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
                         <button
                           type="button"
                           onClick={() => onCancelOverride(item.key)}
+                          title="같은 쌍의 휴가·대근을 함께 복구하고 캘린더에서 삭제합니다"
                           className="min-h-[36px] px-2.5 py-1 text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 rounded-lg text-[11px] font-bold flex items-center space-x-1"
                         >
                           <RotateCcw className="w-3 h-3" />

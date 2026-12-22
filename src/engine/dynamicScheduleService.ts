@@ -332,6 +332,129 @@ export function getExcelHolidaysRemark(year: number, month: number): string {
 }
 
 /**
+ * Builds the monthly operational remark strictly from the CURRENT settings (SSOT):
+ *  1) Holidays from the generated schedule (respects admin-edited custom holidays)
+ *  2) Personnel replacements from slotMembers (workStartDate within the month)
+ *  3) 통상Day 진입 / 호기 이동 events detected from the generated shift engine output
+ * This replaces the legacy static Excel remarks (e.g. old 8+1 scenario text).
+ */
+export function buildOperationalRemark(
+  schedule: DaySchedule[],
+  year: number,
+  month: number,
+  slotMembers: SlotMemberData[] = DEFAULT_SLOT_MEMBERS
+): string {
+  const monthStr = String(month).padStart(2, '0');
+  const prefix = `${year}-${monthStr}-`;
+  const fmt = (dateStr: string) => `${Number(dateStr.slice(5, 7))}/${Number(dateStr.slice(8, 10))}`;
+  const nameOf = (slotNo: number, dateStr: string, fallback: string) =>
+    getActiveMemberForSlot(slotMembers, slotNo, dateStr)?.name || fallback;
+
+  const lines: { date: string; order: number; sub: number; text: string }[] = [];
+  const coreHolidayName = (name: string) =>
+    name.replace(/\s*(대체공휴일|연휴)\s*$/g, '').trim();
+
+  // 1) Holidays (group consecutive days sharing the same core name, e.g. 설날 연휴·설날·대체공휴일)
+  const monthDays = schedule.filter((d) => d.dateStr.startsWith(prefix));
+  let i = 0;
+  while (i < monthDays.length) {
+    const d = monthDays[i];
+    if (d.isHoliday && d.holidayName) {
+      const core = coreHolidayName(d.holidayName);
+      let j = i;
+      while (
+        j + 1 < monthDays.length &&
+        monthDays[j + 1].isHoliday &&
+        monthDays[j + 1].holidayName &&
+        coreHolidayName(monthDays[j + 1].holidayName!) === core
+      ) {
+        j++;
+      }
+      const names = monthDays.slice(i, j + 1).map((x) => x.holidayName || '');
+      let label = core;
+      if (i !== j) {
+        if (names.some((n) => n.includes('연휴'))) label = `${core} 연휴`;
+        if (names.some((n) => n.includes('대체'))) label = `${label} (대체공휴일 포함)`;
+      } else if (d.holidayName.includes('대체')) {
+        label = d.holidayName;
+      }
+      const range = i === j ? fmt(d.dateStr) : `${fmt(d.dateStr)}~${fmt(monthDays[j].dateStr)}`;
+      lines.push({ date: d.dateStr, order: 0, sub: 0, text: `○ ${range}: ${label}` });
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  if (!lines.some((l) => l.order === 0)) {
+    const fallback = getExcelHolidaysRemark(year, month);
+    if (fallback) {
+      fallback.split('\n').forEach((t) => lines.push({ date: `${prefix}00`, order: 0, sub: 0, text: t }));
+    }
+  }
+
+  // 2) Personnel replacements from slotMembers SSOT
+  for (const mem of slotMembers) {
+    if (!mem.workStartDate || !mem.workStartDate.startsWith(prefix)) continue;
+    const predecessor = slotMembers
+      .filter(
+        (p) =>
+          p.slotNo === mem.slotNo &&
+          p.id !== mem.id &&
+          (p.workEndDate || '9999-12-31') < mem.workStartDate
+      )
+      .sort((a, b) => (b.workEndDate || '').localeCompare(a.workEndDate || ''))[0];
+    if (!predecessor) continue;
+    const tag = mem.status === '임금피크' ? ' (임피)' : '';
+    lines.push({
+      date: mem.workStartDate,
+      order: 1,
+      sub: 0,
+      text: `○ ${fmt(mem.workStartDate)}: S${mem.slotNo} ${predecessor.name}→${mem.name} 교체 투입${tag}`,
+    });
+  }
+
+  // 3) 통상Day 진입 & 호기 이동 events from engine output
+  const lastNonFloatUnit: Record<number, string> = {};
+  const prevUnit: Record<number, string> = {};
+  for (let k = 0; k < schedule.length; k++) {
+    const day = schedule[k];
+    const inMonth = day.dateStr.startsWith(prefix);
+    for (const cell of day.shifts) {
+      if (cell.slotNo < 1 || cell.slotNo > 9) continue;
+      const before = prevUnit[cell.slotNo];
+      if (inMonth && before !== undefined) {
+        const who = nameOf(cell.slotNo, day.dateStr, cell.memberName);
+        if (cell.unit === 'FLOAT' && before !== 'FLOAT') {
+          lines.push({ date: day.dateStr, order: 1, sub: 1, text: `○ ${fmt(day.dateStr)}: ${who} 통상Day 진입` });
+        }
+        if (
+          cell.unit !== 'FLOAT' &&
+          lastNonFloatUnit[cell.slotNo] &&
+          lastNonFloatUnit[cell.slotNo] !== cell.unit
+        ) {
+          const from = lastNonFloatUnit[cell.slotNo].replace('U', '');
+          const to = cell.unit.replace('U', '');
+          lines.push({
+            date: day.dateStr,
+            order: 1,
+            sub: 2,
+            text: `○ ${fmt(day.dateStr)}: ${who} ${from}→${to}호기 이동 (84일 주기)`,
+          });
+        }
+      }
+      prevUnit[cell.slotNo] = cell.unit;
+      if (cell.unit === '3U' || cell.unit === '4U') lastNonFloatUnit[cell.slotNo] = cell.unit;
+    }
+    if (day.dateStr > `${prefix}31`) break;
+  }
+
+  return lines
+    .sort((a, b) => a.order - b.order || a.date.localeCompare(b.date) || a.sub - b.sub)
+    .map((l) => l.text)
+    .join('\n');
+}
+
+/**
  * Builds dynamic master months from continuous schedule, strictly respecting slotMembers SSOT,
  * 84-day unit rotation (slot shift), mid-month personnel switches, and Excel-matched rows.
  */

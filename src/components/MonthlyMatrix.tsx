@@ -3,11 +3,9 @@ import { DaySchedule, ShiftCode } from '../engine/types';
 import { UserRole } from '../services/supabaseClient';
 import { validateProposedCellChange, ValidationResult } from '../engine/constraintValidator';
 import {
-  master2027Data,
   getAnonymizedName,
   getExcelBadgeStyle,
 } from '../data/master2027Data';
-import { master2026Data } from '../data/master2026Data';
 import {
   ChevronLeft,
   ChevronRight,
@@ -32,7 +30,7 @@ import {
   DEFAULT_SLOT_MEMBERS,
 } from '../data/slotMembersData';
 
-import { buildDynamicMasterMonths } from '../engine/dynamicScheduleService';
+import { buildDynamicMasterMonths, buildOperationalRemark } from '../engine/dynamicScheduleService';
 import { WorkRecord } from '../engine/reliefEngine';
 import { maskSensitiveLeaveSubType } from '../utils/privacy';
 import {
@@ -212,6 +210,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     if (subType.includes('공가')) return '공가';
     if (subType.includes('질병')) return '질병';
     if (subType.includes('교육')) return '교육';
+    if (subType.includes('출장')) return '출장';
     if (subType.includes('돌봄')) return '돌봄';
     if (subType.includes('장기')) return '장기';
     return '휴가';
@@ -263,17 +262,6 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
       chipText: `${isCrossUnit ? `${targetUnitNo}` : ''}${reliefRec.relief_shift || ''}대`,
     };
   };
-
-  // Master Month Data (from the uploaded official Excel files for 2026 or 2027)
-  const masterMonth = useMemo(() => {
-    if (year === 2026) {
-      return master2026Data.months.find((m) => m.month === selectedMonth) || null;
-    }
-    if (year === 2027) {
-      return master2027Data.months.find((m) => m.month === selectedMonth) || null;
-    }
-    return null;
-  }, [year, selectedMonth]);
 
   // Jump to Today handler
   const handleJumpToToday = () => {
@@ -347,11 +335,10 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     }));
   }, [schedule, year, selectedMonth, slotMembers, overrides]);
 
-  const currentMonthRemark = useMemo(() => {
-    const dynamicMonths = buildDynamicMasterMonths(schedule, year, slotMembers, overrides);
-    const currMonthData = dynamicMonths.find((m) => m.month === selectedMonth);
-    return currMonthData?.remark || '';
-  }, [schedule, year, selectedMonth, slotMembers, overrides]);
+  const currentMonthRemark = useMemo(
+    () => buildOperationalRemark(schedule, year, selectedMonth, slotMembers),
+    [schedule, year, selectedMonth, slotMembers]
+  );
 
   // Filtered rows
   const filteredRows = useMemo(() => {
@@ -1467,47 +1454,27 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
         </div>
       )}
 
-      {/* Monthly Remark & Holiday Banner (Deduplicated) */}
-      {(() => {
-        const normalizeRemark = (text?: string) =>
-          (text || '').replace(/[○•\-:\s]/g, '').trim();
-        const showMasterRemark =
-          Boolean(masterMonth?.remark) &&
-          normalizeRemark(masterMonth?.remark) !== normalizeRemark(currentMonthRemark);
-        return (
-          <>
-            {currentMonthRemark && (
-              <div className="bg-amber-50 border border-amber-300/90 rounded-2xl px-4 py-3 flex items-start space-x-2.5 text-xs sm:text-[13px] text-amber-950 shadow-sm">
-                <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                <div className="space-y-1 font-bold leading-relaxed whitespace-pre-line flex-1 min-w-0">
-                  {currentMonthRemark}
-                </div>
-              </div>
-            )}
-
-            {showMasterRemark && masterMonth?.remark && (
-              <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 shadow-sm">
-                <div className="flex items-start space-x-2.5">
-                  <Info className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
-                  <div className="min-w-0">
-                    <h4 className="text-xs sm:text-[13px] font-extrabold text-amber-950">
-                      {year}년 {selectedMonth}월 교대근무 운영 특이사항 (비고)
-                    </h4>
-                    <div className="mt-1.5 space-y-1 text-xs sm:text-[13px] text-amber-900 leading-relaxed font-medium">
-                      {masterMonth.remark.split('\n').map((line, idx) => (
-                        <div key={idx} className="flex items-start space-x-1.5">
-                          <span className="font-bold text-amber-700">•</span>
-                          <span>{line.replace(/^[○•-]\s*/, '')}</span>
-                        </div>
-                      ))}
-                    </div>
+      {/* Monthly Operational Remark — generated live from current settings (holidays + slotMembers + engine rotation) */}
+      {currentMonthRemark && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-start space-x-2.5">
+            <Info className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <h4 className="text-xs sm:text-[13px] font-extrabold text-amber-950">
+                {year}년 {selectedMonth}월 교대근무 운영 특이사항 (비고)
+              </h4>
+              <div className="mt-1.5 space-y-1 text-xs sm:text-[13px] text-amber-900 leading-relaxed font-medium">
+                {currentMonthRemark.split('\n').map((line, idx) => (
+                  <div key={idx} className="flex items-start space-x-1.5">
+                    <span className="font-bold text-amber-700">•</span>
+                    <span>{line.replace(/^[○•-]\s*/, '')}</span>
                   </div>
-                </div>
+                ))}
               </div>
-            )}
-          </>
-        );
-      })()}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 3.5. Touch-Friendly Cell Detail Sheet (All Roles — Mobile & Desktop) */}
       {inspectedCell && (

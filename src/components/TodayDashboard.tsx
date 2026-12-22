@@ -249,6 +249,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
     if (subType.includes('공가')) return '공가';
     if (subType.includes('질병')) return '질병';
     if (subType.includes('교육')) return '교육';
+    if (subType.includes('출장')) return '출장';
     if (subType.includes('돌봄')) return '돌봄';
     if (subType.includes('장기')) return '장기';
     return '휴가';

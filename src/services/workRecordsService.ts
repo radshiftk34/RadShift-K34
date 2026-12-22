@@ -1,7 +1,8 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { CoreShift, WorkRecord } from '../engine/reliefEngine';
+import { ShiftCode } from '../engine/types';
 import { recordRemoteAuditLog } from './dbSyncService';
-import { sanitizeWorkRecordsForStorage } from '../utils/privacy';
+import { getAliasCode, sanitizeWorkRecordsForStorage } from '../utils/privacy';
 
 const STORAGE_KEY = 'radshift_work_records_history_v1';
 
@@ -70,6 +71,172 @@ export function mergeWorkRecords(existing: WorkRecord[], incoming: WorkRecord[])
   return Array.from(map.values()).sort(
     (a, b) => a.date.localeCompare(b.date) || a.slot_no - b.slot_no || a.record_type.localeCompare(b.record_type)
   );
+}
+
+export interface PairedRestoreResult {
+  nextOverrides: Record<string, ShiftCode>;
+  nextWorkRecords: WorkRecord[];
+  removedOverrideKeys: string[];
+  removedRecordIds: string[];
+}
+
+function matchesCounterpart(
+  counterpartLabel: string | null | undefined,
+  candidate: Pick<WorkRecord, 'slot_no' | 'worker_name'>,
+  slotNameByDate?: Record<number, string>
+): boolean {
+  if (!counterpartLabel) return false;
+  const label = counterpartLabel.trim();
+  if (!label) return false;
+  const candidateNames = [
+    candidate.worker_name?.trim(),
+    `Slot ${candidate.slot_no}`,
+    getAliasCode(candidate.slot_no),
+    slotNameByDate?.[candidate.slot_no]?.trim(),
+  ].filter(Boolean);
+  return candidateNames.includes(label);
+}
+
+/**
+ * Restore a manual override together with its paired LEAVE <-> RELIEF counterpart
+ * and remove the matching WorkRecord entries so both the override list and calendar stay in sync.
+ */
+export function resolvePairedOverrideRestore(
+  overrideKey: string,
+  overrides: Record<string, ShiftCode>,
+  workRecords: WorkRecord[],
+  slotNameByDate?: Record<number, string>
+): PairedRestoreResult {
+  const [dateStr, slotNoStr] = overrideKey.split('_');
+  const slotNo = Number(slotNoStr);
+
+  if (!dateStr || Number.isNaN(slotNo)) {
+    const nextOverrides = { ...overrides };
+    const removedOverrideKeys: string[] = [];
+    if (overrideKey in nextOverrides) {
+      delete nextOverrides[overrideKey];
+      removedOverrideKeys.push(overrideKey);
+    }
+    return {
+      nextOverrides,
+      nextWorkRecords: workRecords,
+      removedOverrideKeys,
+      removedRecordIds: [],
+    };
+  }
+
+  const targetCode = overrides[overrideKey];
+  const dayRecords = workRecords.filter(
+    (r) => r.date === dateStr && r.status !== 'CANCELLED'
+  );
+
+  // 1. Identify primary WorkRecord for the clicked override
+  let primaryRecord: WorkRecord | undefined;
+  if (targetCode === '연차') {
+    primaryRecord =
+      dayRecords.find((r) => r.slot_no === slotNo && r.record_type === 'LEAVE') ||
+      dayRecords.find((r) => r.slot_no === slotNo);
+  } else if (targetCode && targetCode !== 'X') {
+    primaryRecord =
+      dayRecords.find(
+        (r) =>
+          r.slot_no === slotNo &&
+          r.record_type === 'RELIEF' &&
+          r.relief_shift === targetCode
+      ) ||
+      dayRecords.find((r) => r.slot_no === slotNo && r.record_type === 'RELIEF') ||
+      dayRecords.find((r) => r.slot_no === slotNo);
+  } else {
+    primaryRecord = dayRecords.find((r) => r.slot_no === slotNo);
+  }
+
+  // 2. Identify paired counterpart WorkRecord (LEAVE <-> RELIEF)
+  let counterpartRecord: WorkRecord | undefined;
+  if (primaryRecord) {
+    const oppositeType = primaryRecord.record_type === 'LEAVE' ? 'RELIEF' : 'LEAVE';
+    if (primaryRecord.pair_id) {
+      counterpartRecord = dayRecords.find(
+        (r) => r.id !== primaryRecord!.id && r.pair_id === primaryRecord!.pair_id
+      );
+    }
+    if (!counterpartRecord) {
+      counterpartRecord = dayRecords.find(
+        (r) =>
+          r.id !== primaryRecord!.id &&
+          r.record_type === oppositeType &&
+          r.slot_no !== primaryRecord!.slot_no &&
+          (matchesCounterpart(primaryRecord!.matched_counterpart, r, slotNameByDate) ||
+            matchesCounterpart(r.matched_counterpart, primaryRecord!, slotNameByDate))
+      );
+    }
+  }
+
+  // 3. Collect override keys to remove
+  const overrideKeysToRemove = new Set<string>([overrideKey]);
+  if (counterpartRecord) {
+    overrideKeysToRemove.add(`${dateStr}_${counterpartRecord.slot_no}`);
+  } else {
+    // Fallback: if overrides on the same date have a unique LEAVE <-> RELIEF counterpart
+    const sameDateOtherEntries = Object.entries(overrides).filter(([k]) => {
+      const [d] = k.split('_');
+      return d === dateStr && k !== overrideKey;
+    });
+
+    if (targetCode === '연차') {
+      const reliefCandidates = sameDateOtherEntries.filter(
+        ([, code]) => code !== '연차' && code !== 'X'
+      );
+      if (reliefCandidates.length === 1) {
+        overrideKeysToRemove.add(reliefCandidates[0][0]);
+      }
+    } else if (targetCode && targetCode !== 'X') {
+      const leaveCandidates = sameDateOtherEntries.filter(([, code]) => code === '연차');
+      if (leaveCandidates.length === 1) {
+        overrideKeysToRemove.add(leaveCandidates[0][0]);
+      }
+    }
+  }
+
+  // 4. Collect WorkRecord IDs to remove
+  const recordIdsToRemove = new Set<string>();
+  if (primaryRecord) recordIdsToRemove.add(primaryRecord.id);
+  if (counterpartRecord) recordIdsToRemove.add(counterpartRecord.id);
+
+  for (const key of overrideKeysToRemove) {
+    if (key === overrideKey) continue;
+    const [, otherSlotStr] = key.split('_');
+    const otherSlot = Number(otherSlotStr);
+    if (Number.isNaN(otherSlot)) continue;
+    const otherCode = overrides[key];
+    const desiredType = otherCode === '연차' ? 'LEAVE' : 'RELIEF';
+    const matchedOther = dayRecords.find(
+      (r) => r.slot_no === otherSlot && r.record_type === desiredType
+    );
+    if (matchedOther) {
+      recordIdsToRemove.add(matchedOther.id);
+    }
+  }
+
+  const nextOverrides = { ...overrides };
+  const removedOverrideKeys: string[] = [];
+  for (const key of overrideKeysToRemove) {
+    if (key in nextOverrides) {
+      delete nextOverrides[key];
+      removedOverrideKeys.push(key);
+    }
+  }
+
+  const nextWorkRecords =
+    recordIdsToRemove.size > 0
+      ? workRecords.filter((r) => !recordIdsToRemove.has(r.id))
+      : workRecords;
+
+  return {
+    nextOverrides,
+    nextWorkRecords,
+    removedOverrideKeys,
+    removedRecordIds: Array.from(recordIdsToRemove),
+  };
 }
 
 /**

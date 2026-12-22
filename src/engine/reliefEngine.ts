@@ -11,6 +11,7 @@ export type LeaveSubType =
   | '돌봄휴가'
   | '장기재직휴가'
   | '교육'
+  | '출장'
   | '휴가(기타)'
   | '대근/특근';
 
@@ -31,6 +32,7 @@ export interface WorkRecord {
   same_unit_match?: boolean | null;
   comp_type?: 'OT_PAY' | 'SWAP_CREDIT';
   status?: 'APPROVED' | 'PENDING' | 'CANCELLED';
+  pair_id?: string | null;
 }
 
 export interface ReliefRequest {
@@ -308,7 +310,7 @@ export function recommendReliefCandidates(
 
     // [Hard 0] 본인 휴가/교육/제외 및 동일 시간대 중복 근무 차단
     if (!w.isAvailableOnDate) {
-      results.push(baseFail('당일 휴가/공가/교육/제외 인원'));
+      results.push(baseFail('당일 휴가/공가/교육/출장/제외 인원'));
       continue;
     }
     if (w.workedSlotIndices.has(targetSlot)) {

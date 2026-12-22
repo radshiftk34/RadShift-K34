@@ -37,6 +37,7 @@ import {
   saveLocalWorkRecords,
   fetchRemoteWorkRecords,
   mergeWorkRecords,
+  resolvePairedOverrideRestore,
 } from './services/workRecordsService';
 import {
   SlotMemberData,
@@ -262,10 +263,12 @@ export default function App() {
       [reliefKey]: origCode,
     }));
 
-    // Record both LEAVE & RELIEF entries in unified workRecords ledger
+    // Record both LEAVE & RELIEF entries in unified workRecords ledger with shared pair_id
+    const pairTimestamp = Date.now();
+    const pairId = `pair-${targetDate}-S${requesterSlot}-S${reliefSlot}-${pairTimestamp}`;
     const newRecords: WorkRecord[] = [
       {
-        id: `leave-${targetDate}-S${requesterSlot}-${Date.now()}`,
+        id: `leave-${targetDate}-S${requesterSlot}-${pairTimestamp}`,
         date: targetDate,
         weekday: dowStr,
         worker_name: reqShift?.memberName || `Slot ${requesterSlot}`,
@@ -281,9 +284,10 @@ export default function App() {
         same_unit_match: reqUnitNo === relUnitNo,
         comp_type: meta?.compType || 'OT_PAY',
         status: 'APPROVED',
+        pair_id: pairId,
       },
       {
-        id: `relief-${targetDate}-S${reliefSlot}-${targetShiftCore}-${Date.now()}`,
+        id: `relief-${targetDate}-S${reliefSlot}-${targetShiftCore}-${pairTimestamp}`,
         date: targetDate,
         weekday: dowStr,
         worker_name: relShift?.memberName || `Slot ${reliefSlot}`,
@@ -299,6 +303,7 @@ export default function App() {
         same_unit_match: reqUnitNo === relUnitNo,
         comp_type: meta?.compType || 'OT_PAY',
         status: 'APPROVED',
+        pair_id: pairId,
       },
     ];
 
@@ -308,6 +313,31 @@ export default function App() {
       return merged;
     });
   };
+
+  const handleCancelOverride = useCallback(
+    (overrideKey: string) => {
+      const [dateStr] = overrideKey.split('_');
+      const day = fullSchedule.find((d) => d.dateStr === dateStr);
+      const slotNameByDate: Record<number, string> = {};
+      if (day) {
+        for (const s of day.shifts) {
+          slotNameByDate[s.slotNo] = s.memberName;
+        }
+      }
+      const result = resolvePairedOverrideRestore(
+        overrideKey,
+        overrides,
+        workRecords,
+        slotNameByDate
+      );
+      setOverrides(result.nextOverrides);
+      if (result.removedRecordIds.length > 0) {
+        setWorkRecords(result.nextWorkRecords);
+        saveLocalWorkRecords(result.nextWorkRecords);
+      }
+    },
+    [fullSchedule, overrides, workRecords]
+  );
 
   const handleExportExcel = () => {
     exportScheduleToExcel(schedule2026, schedule2027, year, slotMembers, overrides);
@@ -395,13 +425,7 @@ export default function App() {
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
             onApplyRelief={handleApplyRelief}
             overrides={overrides}
-            onCancelOverride={(overrideKey) => {
-              setOverrides((prev) => {
-                const next = { ...prev };
-                delete next[overrideKey];
-                return next;
-              });
-            }}
+            onCancelOverride={handleCancelOverride}
             workRecords={workRecords}
             onWorkRecordsChange={handleWorkRecordsChange}
           />
