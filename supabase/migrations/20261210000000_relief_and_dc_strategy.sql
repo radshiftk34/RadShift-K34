@@ -14,6 +14,7 @@
 -- ==============================================================================
 
 create extension if not exists "uuid-ossp";
+create extension if not exists pgcrypto with schema extensions;
 
 -- 0. profiles 사용자 관리 컬럼 보강 (사번, 연락처, 최근 로그인) 및 role CHECK 제약 보장
 alter table public.profiles add column if not exists employee_id text;
@@ -96,6 +97,62 @@ end;
 $$;
 
 grant execute on function public.resolve_login_email(text) to anon, authenticated;
+
+-- 이메일 인증 없이 사번(ID) + 이름 일치 확인 후 즉시 비밀번호 재설정 RPC
+create or replace function public.reset_password_by_id_and_name(
+  p_identifier text,
+  p_display_name text,
+  p_new_password text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_id text := lower(trim(coalesce(p_identifier, '')));
+  v_name text := lower(trim(coalesce(p_display_name, '')));
+  v_user_id uuid;
+  v_status text;
+begin
+  if v_id = '' or v_name = '' then
+    return jsonb_build_object('success', false, 'error', '사번(ID)과 이름을 모두 입력해 주세요.');
+  end if;
+
+  if length(coalesce(p_new_password, '')) < 6 then
+    return jsonb_build_object('success', false, 'error', '새 비밀번호는 최소 6자 이상이어야 합니다.');
+  end if;
+
+  select p.id, p.status
+  into v_user_id, v_status
+  from public.profiles p
+  where (
+    lower(coalesce(p.employee_id, '')) = v_id
+    or lower(coalesce(p.email, '')) = v_id
+  )
+  and lower(trim(coalesce(p.display_name, ''))) = v_name
+  limit 1;
+
+  if v_user_id is null then
+    return jsonb_build_object('success', false, 'error', '입력하신 사번(ID)과 이름이 일치하는 등록 계정을 찾을 수 없습니다.');
+  end if;
+
+  if v_status = 'rejected' then
+    return jsonb_build_object('success', false, 'error', '접근이 차단된 계정입니다. L3 관리자에게 문의해 주세요.');
+  end if;
+
+  update auth.users
+  set
+    encrypted_password = extensions.crypt(p_new_password, extensions.gen_salt('bf')),
+    email_confirmed_at = coalesce(email_confirmed_at, now()),
+    updated_at = now()
+  where id = v_user_id;
+
+  return jsonb_build_object('success', true);
+end;
+$$;
+
+grant execute on function public.reset_password_by_id_and_name(text, text, text) to anon, authenticated;
 
 -- 신규 Supabase Auth 가입 시 자동으로 profiles에 등록
 -- (지정 최고관리자 sanghyunpark@khnp.co.kr / 사번 14196374 는 L3_ADMIN 자동 승인, 그 외 pending)

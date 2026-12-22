@@ -444,6 +444,61 @@ export async function updateOwnPassword(
 }
 
 /**
+ * Reset password directly without email verification by matching 사번(ID) + 이름(display_name)
+ */
+export async function resetPasswordByIdAndName(params: {
+  identifier: string;
+  displayName: string;
+  newPassword: string;
+}): Promise<{ success: boolean; message: string; error?: string }> {
+  if (!isSupabaseConfigured) {
+    return { success: false, message: '', error: 'Supabase 미연결 상태입니다.' };
+  }
+
+  const cleanId = params.identifier.trim();
+  const cleanName = params.displayName.trim();
+  if (!cleanId || !cleanName) {
+    return { success: false, message: '', error: '사번(ID)과 이름을 모두 입력해 주세요.' };
+  }
+  if (params.newPassword.length < 6) {
+    return { success: false, message: '', error: '새 비밀번호는 최소 6자 이상이어야 합니다.' };
+  }
+
+  const { data, error } = await supabase.rpc('reset_password_by_id_and_name', {
+    p_identifier: cleanId,
+    p_display_name: cleanName,
+    p_new_password: params.newPassword,
+  });
+
+  if (error) {
+    const isMissingRpc =
+      error.code === 'PGRST202' ||
+      error.message.toLowerCase().includes('could not find the function') ||
+      error.message.toLowerCase().includes('does not exist');
+    return {
+      success: false,
+      message: '',
+      error: isMissingRpc
+        ? 'DB 비밀번호 재설정 함수(reset_password_by_id_and_name)가 아직 설치되지 않았습니다. L3 관리자가 Supabase SQL Editor에서 최신 마이그레이션 SQL을 실행해 주세요.'
+        : error.message,
+    };
+  }
+
+  if (!data || data.success !== true) {
+    return {
+      success: false,
+      message: '',
+      error: data?.error || '사번(ID)과 이름이 일치하는 계정을 찾을 수 없습니다.',
+    };
+  }
+
+  return {
+    success: true,
+    message: '비밀번호가 성공적으로 변경되었습니다. 새 비밀번호로 바로 로그인해 주세요.',
+  };
+}
+
+/**
  * Send password reset email to a user
  */
 export async function sendPasswordResetEmail(

@@ -5,7 +5,7 @@ import {
   signInWithIdentifier,
   signUpWithDetails,
   updateOwnPassword,
-  sendPasswordResetEmail,
+  resetPasswordByIdAndName,
   formatDisplayEmail,
 } from '../services/authService';
 import {
@@ -20,7 +20,6 @@ import {
   Trash2,
   KeyRound,
   UserCog,
-  Mail,
 } from 'lucide-react';
 
 interface AuthModalProps {
@@ -66,8 +65,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [newPassword, setNewPassword] = useState('');
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
 
-  // Reset password field
+  // Reset password fields (ID + Name -> New Password, no email verification)
   const [resetIdentifier, setResetIdentifier] = useState('');
+  const [resetDisplayName, setResetDisplayName] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetNewPasswordConfirm, setResetNewPasswordConfirm] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -187,19 +189,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setErrorMsg(null);
     setInfoMsg(null);
 
-    if (!resetIdentifier.trim()) {
-      setErrorMsg('사번 또는 이메일을 입력해 주세요.');
+    if (!resetIdentifier.trim() || !resetDisplayName.trim()) {
+      setErrorMsg('사번(ID)과 등록된 이름을 모두 입력해 주세요.');
+      return;
+    }
+    if (resetNewPassword.length < 6) {
+      setErrorMsg('새 비밀번호는 최소 6자 이상 입력해 주세요.');
+      return;
+    }
+    if (resetNewPassword !== resetNewPasswordConfirm) {
+      setErrorMsg('새 비밀번호 확인이 일치하지 않습니다.');
       return;
     }
 
     setIsSubmitting(true);
-    const res = await sendPasswordResetEmail(resetIdentifier);
+    const res = await resetPasswordByIdAndName({
+      identifier: resetIdentifier,
+      displayName: resetDisplayName,
+      newPassword: resetNewPassword,
+    });
     setIsSubmitting(false);
     if (!res.success) {
-      setErrorMsg(res.error || '재설정 메일 발송에 실패했습니다.');
+      setErrorMsg(res.error || '비밀번호 재설정에 실패했습니다.');
       return;
     }
+    setIdentifier(resetIdentifier.trim());
+    setResetNewPassword('');
+    setResetNewPasswordConfirm('');
     setInfoMsg(res.message);
+    setMode('login');
   };
 
   // Footer inline status bar
@@ -415,24 +433,63 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </form>
             )}
 
-            {/* 1-B) PASSWORD RESET FORM */}
+            {/* 1-B) PASSWORD RESET FORM (ID + Name -> Direct New Password) */}
             {!authSession.isAuthenticated && mode === 'reset' && (
               <form onSubmit={handlePasswordReset} className="space-y-3">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                  등록된 사번(ID) 또는 이메일을 입력하시면 비밀번호 재설정 링크를 발송해 드립니다.
+                  이메일 인증 없이 등록된 <strong>사번(ID)</strong>과 <strong>이름</strong>을 확인한 뒤 새 비밀번호를 바로 설정할 수 있습니다.
                 </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
-                    사번(ID) 또는 이메일
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={resetIdentifier}
-                    onChange={(e) => setResetIdentifier(e.target.value)}
-                    placeholder="14196374 또는 user@khnp.co.kr"
-                    className="w-full text-xs font-medium px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white"
-                  />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      사번 (ID) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={resetIdentifier}
+                      onChange={(e) => setResetIdentifier(e.target.value)}
+                      placeholder="예: 14196374"
+                      className="w-full text-xs font-medium px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      등록된 이름 *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={resetDisplayName}
+                      onChange={(e) => setResetDisplayName(e.target.value)}
+                      placeholder="예: 박상현"
+                      className="w-full text-xs font-medium px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">새 비밀번호 *</label>
+                    <input
+                      type="password"
+                      required
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                      placeholder="6자 이상"
+                      className="w-full text-xs font-medium px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">새 비밀번호 확인 *</label>
+                    <input
+                      type="password"
+                      required
+                      value={resetNewPasswordConfirm}
+                      onChange={(e) => setResetNewPasswordConfirm(e.target.value)}
+                      placeholder="비밀번호 재입력"
+                      className="w-full text-xs font-medium px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                    />
+                  </div>
                 </div>
                 <div className="flex space-x-2">
                   <button
@@ -447,8 +504,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     disabled={isSubmitting}
                     className="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold flex items-center justify-center space-x-1"
                   >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>{isSubmitting ? '발송 중...' : '재설정 메일 발송'}</span>
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>{isSubmitting ? '변경 중...' : '새 비밀번호 저장'}</span>
                   </button>
                 </div>
               </form>
