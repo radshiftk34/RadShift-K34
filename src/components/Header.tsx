@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { UserRole } from '../services/supabaseClient';
+import { isTabAllowedForRole } from '../utils/rbac';
 import versionData from '../../version.json';
 import {
   Calendar,
@@ -40,6 +41,7 @@ interface HeaderProps {
   onOpenDbModal?: () => void;
   isAuthenticated?: boolean;
   isApproved?: boolean;
+  canSwitchRole?: boolean;
   onOpenAuthModal?: () => void;
 }
 
@@ -103,6 +105,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenDbModal,
   isAuthenticated = false,
   isApproved = false,
+  canSwitchRole = true,
   onOpenAuthModal,
 }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -134,27 +137,23 @@ export const Header: React.FC<HeaderProps> = ({
       badge: '관리자',
       highlight: currentRole === 'L3_ADMIN',
     },
-    ...(currentRole === 'L3_ADMIN'
-      ? [
-          {
-            id: 'users',
-            label: '사용자 관리 (계정·승인)',
-            shortLabel: '사용자 관리',
-            icon: UserCog,
-            badge: 'RBAC',
-            highlight: true,
-          },
-          {
-            id: 'onestep-test',
-            label: '원스텝 종합 진단',
-            shortLabel: '종합 진단',
-            icon: Cpu,
-            badge: 'L3 전용',
-            highlight: true,
-          },
-        ]
-      : []),
-  ];
+    {
+      id: 'users',
+      label: '사용자 관리 (계정·승인)',
+      shortLabel: '사용자 관리',
+      icon: UserCog,
+      badge: 'RBAC',
+      highlight: true,
+    },
+    {
+      id: 'onestep-test',
+      label: '원스텝 종합 진단',
+      shortLabel: '종합 진단',
+      icon: Cpu,
+      badge: 'L3 전용',
+      highlight: true,
+    },
+  ].filter((tab) => isTabAllowedForRole(tab.id, currentRole));
 
   // Primary 4 tabs in mobile bottom navigation bar
   const mobilePrimaryTabIds = ['matrix', 'dashboard', 'leave', 'annual'];
@@ -321,27 +320,41 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="hidden md:inline">엑셀(.xlsx)</span>
               </button>
 
-              {/* Role Switcher (Desktop/Tablet md+) */}
-              <div className="hidden md:flex items-center space-x-1 bg-slate-100 rounded-lg p-1 text-xs">
-                <span className="text-slate-500 text-[10px] uppercase font-bold px-1.5 hidden xl:inline">
-                  권한:
-                </span>
-                {ROLE_OPTIONS.map((opt) => {
-                  const isActive = currentRole === opt.role;
-                  return (
-                    <button
-                      type="button"
-                      key={opt.role}
-                      onClick={() => onRoleChange(opt.role)}
-                      className={`px-2 py-1 rounded-md transition-all font-medium whitespace-nowrap ${
-                        isActive ? opt.activeClass : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Role Switcher (L3 Admin preview only) or Read-Only Role Badge */}
+              {canSwitchRole ? (
+                <div className="hidden md:flex items-center space-x-1 bg-slate-100 rounded-lg p-1 text-xs">
+                  <span className="text-slate-500 text-[10px] uppercase font-bold px-1.5 hidden xl:inline">
+                    권한:
+                  </span>
+                  {ROLE_OPTIONS.map((opt) => {
+                    const isActive = currentRole === opt.role;
+                    return (
+                      <button
+                        type="button"
+                        key={opt.role}
+                        onClick={() => onRoleChange(opt.role)}
+                        className={`px-2 py-1 rounded-md transition-all font-medium whitespace-nowrap ${
+                          isActive ? opt.activeClass : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className={`hidden md:inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-extrabold border whitespace-nowrap ${
+                    currentRole === 'L2_BANGAN'
+                      ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                      : currentRole === 'L2_HP'
+                      ? 'bg-brand-50 text-brand-800 border-brand-200'
+                      : 'bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {currentRoleInfo.label}
+                </div>
+              )}
 
               {/* Mobile Menu Trigger Button */}
               <button
@@ -407,7 +420,11 @@ export const Header: React.FC<HeaderProps> = ({
         aria-label="모바일 하단 내비게이션"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.1)] safe-bottom"
       >
-        <div className="grid grid-cols-5 items-stretch px-1.5 pt-1.5 gap-0.5">
+        <div
+          className={`grid items-stretch px-1.5 pt-1.5 gap-0.5 ${
+            mobilePrimaryTabs.length <= 2 ? 'grid-cols-3' : 'grid-cols-5'
+          }`}
+        >
           {mobilePrimaryTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -495,98 +512,102 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Scrollable Body */}
             <div className="overflow-y-auto px-5 py-4 space-y-5 safe-bottom">
               {/* Secondary Navigation Tabs */}
-              <div>
-                <h3 className="text-xs font-extrabold text-slate-500 uppercase tracking-wider mb-2.5">
-                  관리 · 시뮬레이션 · 지원 메뉴
-                </h3>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {mobileSecondaryTabs.map((tab) => {
-                    const Icon = tab.icon;
-                    const isActive = activeTab === tab.id;
-                    return (
-                      <button
-                        type="button"
-                        key={tab.id}
-                        onClick={() => handleSelectTab(tab.id)}
-                        aria-current={isActive ? 'page' : undefined}
-                        className={`flex flex-col items-start p-3.5 rounded-2xl border text-left transition-all min-h-[76px] justify-between ${
-                          isActive
-                            ? tab.highlight
-                              ? 'bg-purple-600 text-white border-purple-600 shadow-md'
-                              : 'bg-brand-50 text-brand-800 border-brand-300 ring-1 ring-brand-200'
-                            : 'bg-slate-50/80 text-slate-800 border-slate-200 active:bg-slate-100'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <Icon
-                            className={`w-5 h-5 ${
-                              isActive
-                                ? tab.highlight
-                                  ? 'text-white'
-                                  : 'text-brand-600'
-                                : 'text-slate-500'
-                            }`}
-                          />
-                          {tab.badge && (
-                            <span
-                              className={`px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
-                                isActive && tab.highlight
-                                  ? 'bg-purple-800 text-purple-100'
-                                  : 'bg-white text-slate-700 border border-slate-200'
+              {mobileSecondaryTabs.length > 0 && (
+                <div>
+                  <h3 className="text-xs font-extrabold text-slate-500 uppercase tracking-wider mb-2.5">
+                    관리 · 시뮬레이션 · 지원 메뉴
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {mobileSecondaryTabs.map((tab) => {
+                      const Icon = tab.icon;
+                      const isActive = activeTab === tab.id;
+                      return (
+                        <button
+                          type="button"
+                          key={tab.id}
+                          onClick={() => handleSelectTab(tab.id)}
+                          aria-current={isActive ? 'page' : undefined}
+                          className={`flex flex-col items-start p-3.5 rounded-2xl border text-left transition-all min-h-[76px] justify-between ${
+                            isActive
+                              ? tab.highlight
+                                ? 'bg-purple-600 text-white border-purple-600 shadow-md'
+                                : 'bg-brand-50 text-brand-800 border-brand-300 ring-1 ring-brand-200'
+                              : 'bg-slate-50/80 text-slate-800 border-slate-200 active:bg-slate-100'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between w-full">
+                            <Icon
+                              className={`w-5 h-5 ${
+                                isActive
+                                  ? tab.highlight
+                                    ? 'text-white'
+                                    : 'text-brand-600'
+                                  : 'text-slate-500'
+                              }`}
+                            />
+                            {tab.badge && (
+                              <span
+                                className={`px-1.5 py-0.5 text-[10px] rounded-full font-bold ${
+                                  isActive && tab.highlight
+                                    ? 'bg-purple-800 text-purple-100'
+                                    : 'bg-white text-slate-700 border border-slate-200'
+                                }`}
+                              >
+                                {tab.badge}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-bold leading-snug mt-2">
+                            {tab.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Role Switcher (L3 Admin preview only) */}
+              {canSwitchRole && (
+                <div>
+                  <h3 className="text-xs font-extrabold text-slate-500 uppercase tracking-wider mb-2.5">
+                    사용자 권한 전환 (RBAC)
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2">
+                    {ROLE_OPTIONS.map((opt) => {
+                      const isActive = currentRole === opt.role;
+                      return (
+                        <button
+                          type="button"
+                          key={opt.role}
+                          onClick={() => onRoleChange(opt.role)}
+                          className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between min-h-[52px] ${
+                            isActive
+                              ? opt.role === 'L3_ADMIN'
+                                ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                                : opt.role === 'L2_BANGAN'
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                : 'bg-brand-600 text-white border-brand-600 shadow-sm'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <div>
+                            <div className="text-xs font-extrabold">{opt.label}</div>
+                            <div
+                              className={`text-[11px] ${
+                                isActive ? 'text-white/80' : 'text-slate-400'
                               }`}
                             >
-                              {tab.badge}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-xs font-bold leading-snug mt-2">
-                          {tab.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Role Switcher */}
-              <div>
-                <h3 className="text-xs font-extrabold text-slate-500 uppercase tracking-wider mb-2.5">
-                  사용자 권한 전환 (RBAC)
-                </h3>
-                <div className="grid grid-cols-2 gap-2">
-                  {ROLE_OPTIONS.map((opt) => {
-                    const isActive = currentRole === opt.role;
-                    return (
-                      <button
-                        type="button"
-                        key={opt.role}
-                        onClick={() => onRoleChange(opt.role)}
-                        className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between min-h-[52px] ${
-                          isActive
-                            ? opt.role === 'L3_ADMIN'
-                              ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
-                              : opt.role === 'L2_BANGAN'
-                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                              : 'bg-brand-600 text-white border-brand-600 shadow-sm'
-                            : 'bg-white text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        <div>
-                          <div className="text-xs font-extrabold">{opt.label}</div>
-                          <div
-                            className={`text-[11px] ${
-                              isActive ? 'text-white/80' : 'text-slate-400'
-                            }`}
-                          >
-                            {opt.desc}
+                              {opt.desc}
+                            </div>
                           </div>
-                        </div>
-                        {isActive && <Check className="w-4 h-4 shrink-0" />}
-                      </button>
-                    );
-                  })}
+                          {isActive && <Check className="w-4 h-4 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Quick Actions */}
               <div>

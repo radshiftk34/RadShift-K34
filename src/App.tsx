@@ -54,6 +54,7 @@ import {
   readTabFromHash,
   syncTabToHash,
 } from './utils/viewStatePersistence';
+import { isTabAllowedForRole } from './utils/rbac';
 
 export default function App() {
   const engine = useMemo(() => new ShiftEngine(), []);
@@ -423,12 +424,20 @@ export default function App() {
     });
   };
 
-  // Auto-redirect if current activeTab is L3 only and role changes to non-L3
+  // Auto-redirect whenever activeTab is not permitted for the current user's role
   useEffect(() => {
-    if ((activeTab === 'onestep-test' || activeTab === 'users') && currentRole !== 'L3_ADMIN') {
+    if (!isTabAllowedForRole(activeTab, currentRole)) {
       setActiveTab('matrix');
     }
   }, [activeTab, currentRole]);
+
+  const canSwitchRole =
+    !isSupabaseConfigured ||
+    Boolean(
+      authSession.isAuthenticated &&
+        authSession.isApproved &&
+        authSession.profile?.role === 'L3_ADMIN'
+    );
 
   // Mandatory Login & Approval Gate when Supabase Auth is configured
   if (
@@ -461,6 +470,7 @@ export default function App() {
         onOpenDbModal={() => setIsDbModalOpen(true)}
         isAuthenticated={authSession.isAuthenticated}
         isApproved={authSession.isApproved}
+        canSwitchRole={canSwitchRole}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
       />
 
@@ -498,13 +508,17 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'dashboard' && (
+        {activeTab === 'dashboard' && isTabAllowedForRole('dashboard', currentRole) && (
           <TodayDashboard
             schedule={fullSchedule}
             anonymize={anonymize}
             year={year}
             onYearChange={setYear}
-            onOpenBanganTab={() => setActiveTab('bangan')}
+            onOpenBanganTab={() => {
+              if (isTabAllowedForRole('bangan', currentRole)) {
+                setActiveTab('bangan');
+              }
+            }}
             overrides={overrides}
             slotMembers={slotMembers}
             workRecords={workRecords}
@@ -513,7 +527,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'leave' && (
+        {activeTab === 'leave' && isTabAllowedForRole('leave', currentRole) && (
           <LeaveReliefModal
             schedule={fullSchedule}
             anonymize={anonymize}
@@ -529,7 +543,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'dc-strategy' && (
+        {activeTab === 'dc-strategy' && isTabAllowedForRole('dc-strategy', currentRole) && (
           <DcStrategyOptimizer
             schedule2027={schedule2027}
             workRecords={workRecords}
@@ -539,7 +553,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'scenario' && (
+        {activeTab === 'scenario' && isTabAllowedForRole('scenario', currentRole) && (
           <ScenarioSimulator
             schedule2026={schedule2026}
             schedule2027={schedule2027}
@@ -548,21 +562,21 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'telegram' && (
+        {activeTab === 'telegram' && isTabAllowedForRole('telegram', currentRole) && (
           <TelegramBotSimulator
             schedule={activeSchedule}
             anonymize={anonymize}
           />
         )}
 
-        {activeTab === 'bangan' && (
+        {activeTab === 'bangan' && isTabAllowedForRole('bangan', currentRole) && (
           <BanganSupportAdmin
             schedule2027={schedule2027}
             currentRole={currentRole}
           />
         )}
 
-        {activeTab === 'members' && (
+        {activeTab === 'members' && isTabAllowedForRole('members', currentRole) && (
           <SlotMemberAdmin
             currentRole={currentRole}
             anonymize={anonymize}
