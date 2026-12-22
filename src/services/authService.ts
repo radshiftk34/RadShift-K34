@@ -38,6 +38,62 @@ export const PRIMARY_ADMIN_META = {
 
 export const INTERNAL_EMAIL_DOMAIN = 'noemail.radshift.com';
 
+const SAVED_LOGIN_ID_KEY = 'radshift_saved_login_id_v1';
+const REMEMBER_ID_KEY = 'radshift_remember_id_v1';
+const AUTO_LOGIN_KEY = 'radshift_auto_login_v1';
+const SESSION_ALIVE_KEY = 'radshift_session_alive_v1';
+
+export interface LoginPreferences {
+  rememberId: boolean;
+  savedIdentifier: string;
+  autoLogin: boolean;
+}
+
+export function loadLoginPreferences(): LoginPreferences {
+  try {
+    const rememberRaw = localStorage.getItem(REMEMBER_ID_KEY);
+    const autoRaw = localStorage.getItem(AUTO_LOGIN_KEY);
+    const savedIdentifier = localStorage.getItem(SAVED_LOGIN_ID_KEY) || '';
+    return {
+      rememberId: rememberRaw === null ? true : rememberRaw === 'true',
+      savedIdentifier,
+      autoLogin: autoRaw === null ? true : autoRaw === 'true',
+    };
+  } catch {
+    return { rememberId: true, savedIdentifier: '', autoLogin: true };
+  }
+}
+
+export function saveLoginPreferences(prefs: LoginPreferences): void {
+  try {
+    localStorage.setItem(REMEMBER_ID_KEY, String(prefs.rememberId));
+    localStorage.setItem(AUTO_LOGIN_KEY, String(prefs.autoLogin));
+    if (prefs.rememberId && prefs.savedIdentifier.trim()) {
+      localStorage.setItem(SAVED_LOGIN_ID_KEY, prefs.savedIdentifier.trim());
+    } else {
+      localStorage.removeItem(SAVED_LOGIN_ID_KEY);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function markBrowserSessionAlive(): void {
+  try {
+    sessionStorage.setItem(SESSION_ALIVE_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+function isBrowserSessionAlive(): boolean {
+  try {
+    return sessionStorage.getItem(SESSION_ALIVE_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Generate a deterministic internal auth email when a user registers without an email address.
  * Enables 사번(ID) + 비밀번호 login seamlessly on Supabase Auth.
@@ -137,6 +193,21 @@ export async function fetchCurrentAuthSession(): Promise<AuthSessionState> {
       };
     }
 
+    // If user explicitly disabled auto-login and opened a brand new browser session, sign out cleanly
+    const prefs = loadLoginPreferences();
+    if (!prefs.autoLogin && !isBrowserSessionAlive()) {
+      await supabase.auth.signOut().catch(() => {});
+      return {
+        isAuthenticated: false,
+        isApproved: false,
+        userId: null,
+        email: null,
+        profile: null,
+        isLoading: false,
+      };
+    }
+    markBrowserSessionAlive();
+
     const user = session.user;
     const { data: profileRow, error } = await supabase
       .from('profiles')
@@ -232,6 +303,9 @@ export async function signInWithIdentifier(
           : error.message,
     };
   }
+
+  // Mark current browser session active for non-autoLogin sessions
+  markBrowserSessionAlive();
 
   // Record last_login_at (non-blocking)
   if (data.user) {

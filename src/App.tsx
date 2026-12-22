@@ -22,6 +22,7 @@ import { UserManagementAdmin } from './components/UserManagementAdmin';
 import { BanganSupportAdmin } from './components/BanganSupportAdmin';
 import { OneStepTestModule } from './components/OneStepTestModule';
 import { AuthModal } from './components/AuthModal';
+import { LoginGate } from './components/LoginGate';
 import { VersionModal } from './components/VersionModal';
 import versionData from '../version.json';
 import { DbConnectionModal } from './components/DbConnectionModal';
@@ -428,6 +429,20 @@ export default function App() {
       setActiveTab('matrix');
     }
   }, [activeTab, currentRole]);
+
+  // Mandatory Login & Approval Gate when Supabase Auth is configured
+  if (
+    isSupabaseConfigured &&
+    (authSession.isLoading || !authSession.isAuthenticated || !authSession.isApproved)
+  ) {
+    return (
+      <LoginGate
+        authSession={authSession}
+        onAuthUpdated={handleAuthUpdated}
+        onLogoutAndWipe={handleLogoutAndWipe}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900">
