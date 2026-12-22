@@ -382,10 +382,12 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
     }
   }, [eligibleCandidates, selectedReliefSlot]);
 
-  // Unmatched pending leaves (users registered leave first, waiting for relief assignment)
+  // Unmatched pending leaves (2027+ only; all 2026 historical records are treated as already assigned)
   const unmatchedPendingLeaves = useMemo(() => {
     const activeRecords = workRecords.filter((r) => r.status !== 'CANCELLED');
-    const leaves = activeRecords.filter((r) => r.record_type === 'LEAVE');
+    const leaves = activeRecords.filter(
+      (r) => r.record_type === 'LEAVE' && r.date >= '2027-01-01'
+    );
     const reliefs = activeRecords.filter((r) => r.record_type === 'RELIEF');
 
     return leaves
@@ -396,10 +398,12 @@ export const LeaveReliefModal: React.FC<LeaveReliefModalProps> = ({
             ((lv.pair_id && rf.pair_id === lv.pair_id) ||
               (lv.matched_counterpart &&
                 (rf.worker_name === lv.matched_counterpart ||
-                  `Slot ${rf.slot_no}` === lv.matched_counterpart)) ||
+                  `Slot ${rf.slot_no}` === lv.matched_counterpart ||
+                  `HP-0${rf.slot_no}` === lv.matched_counterpart)) ||
               (rf.matched_counterpart &&
                 (lv.worker_name === rf.matched_counterpart ||
-                  `Slot ${lv.slot_no}` === rf.matched_counterpart)))
+                  `Slot ${lv.slot_no}` === rf.matched_counterpart ||
+                  `HP-0${lv.slot_no}` === rf.matched_counterpart)))
         );
         return !hasPairedRelief;
       })
