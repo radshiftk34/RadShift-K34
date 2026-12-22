@@ -1,0 +1,43 @@
+name: Supabase Keep-Alive Ping
+
+on:
+  schedule:
+    # 3일마다 UTC 00:00 (한국시간 09:00) 자동 실행 — Free 플랜 7일 비활성 정지 방지
+    - cron: '0 0 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || vars.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Error: VITE_SUPABASE_URL 또는 VITE_SUPABASE_ANON_KEY 시크릿이 설정되지 않았습니다."
+            exit 1
+          fi
+
+          BASE_URL="${SUPABASE_URL%/}"
+          BASE_URL="${BASE_URL%/rest/v1}"
+
+          HTTP_STATUS=$(curl -sS -o /tmp/ping_out.txt -w "%{http_code}" \
+            "${BASE_URL}/rest/v1/rotation_slots?select=slot_no&limit=1" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}")
+
+          echo "HTTP Status: ${HTTP_STATUS}"
+          cat /tmp/ping_out.txt
+          echo ""
+
+          if [ "$HTTP_STATUS" -lt 200 ] || [ "$HTTP_STATUS" -ge 300 ]; then
+            echo "Supabase Keep-Alive Ping failed (status: ${HTTP_STATUS})"
+            exit 1
+          fi
+
+          echo "Supabase Keep-Alive Ping succeeded!"
