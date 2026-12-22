@@ -15,10 +15,13 @@
 
 create extension if not exists "uuid-ossp";
 
--- 0. profiles 사용자 관리 컬럼 보강 (사번, 연락처, 최근 로그인)
+-- 0. profiles 사용자 관리 컬럼 보강 (사번, 연락처, 최근 로그인) 및 role CHECK 제약 보장
 alter table public.profiles add column if not exists employee_id text;
 alter table public.profiles add column if not exists phone text;
 alter table public.profiles add column if not exists last_login_at timestamptz;
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('L1_VIEWER', 'L2_HP', 'L2_BANGAN', 'L3_ADMIN'));
 
 create unique index if not exists uq_profiles_employee_id
   on public.profiles (employee_id)
@@ -106,7 +109,14 @@ declare
   v_email text := lower(coalesce(new.email, ''));
   v_emp_id text := nullif(trim(coalesce(new.raw_user_meta_data->>'employee_id', '')), '');
   v_slot_no int := nullif(trim(coalesce(new.raw_user_meta_data->>'slot_no', '')), '')::int;
+  v_req_role text := nullif(trim(coalesce(new.raw_user_meta_data->>'requested_role', '')), '');
   v_is_bootstrap_admin boolean := (v_email = 'sanghyunpark@khnp.co.kr' or v_emp_id = '14196374');
+  v_role text := case
+    when v_is_bootstrap_admin then 'L3_ADMIN'
+    when v_req_role in ('L1_VIEWER', 'L2_HP', 'L2_BANGAN') then v_req_role
+    when v_slot_no is not null then 'L2_HP'
+    else 'L1_VIEWER'
+  end;
 begin
   insert into public.profiles (
     id, email, employee_id, display_name, alias_code, phone, role, status, slot_no
@@ -123,14 +133,15 @@ begin
       nullif(trim(coalesce(new.raw_user_meta_data->>'alias_code', '')), ''),
       case
         when v_slot_no is not null then 'HP-' || lpad(v_slot_no::text, 2, '0')
+        when v_role = 'L2_BANGAN' then 'BANGAN'
         when v_is_bootstrap_admin then 'HP-05'
         else 'HP-00'
       end
     ),
     nullif(trim(coalesce(new.raw_user_meta_data->>'phone', '')), ''),
-    case when v_is_bootstrap_admin then 'L3_ADMIN' else 'L1_VIEWER' end,
+    v_role,
     case when v_is_bootstrap_admin then 'approved' else 'pending' end,
-    coalesce(v_slot_no, case when v_is_bootstrap_admin then 5 else null end)
+    case when v_role = 'L2_BANGAN' then null else coalesce(v_slot_no, case when v_is_bootstrap_admin then 5 else null end) end
   )
   on conflict (id) do update
   set

@@ -825,7 +825,13 @@ export const UserManagementAdmin: React.FC<UserManagementAdminProps> = ({
                   <label className="font-bold text-slate-700 block mb-1">권한 (RBAC)</label>
                   <select
                     value={newRole}
-                    onChange={(e) => setNewRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      setNewRole(nextRole);
+                      if (nextRole === 'L2_BANGAN') {
+                        setNewSlotNo('');
+                      }
+                    }}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white"
                   >
                     <option value="L1_VIEWER">L1 일반 조회</option>

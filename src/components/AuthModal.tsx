@@ -58,6 +58,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regDisplayName, setRegDisplayName] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regPasswordConfirm, setRegPasswordConfirm] = useState('');
+  const [regRole, setRegRole] = useState<Exclude<UserRole, 'L3_ADMIN'>>('L2_HP');
   const [regSlotNo, setRegSlotNo] = useState<string>('');
   const [regPhone, setRegPhone] = useState('');
 
@@ -137,7 +138,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       email: regEmail,
       password: regPassword,
       displayName: regDisplayName,
-      slotNo: regSlotNo ? Number(regSlotNo) : null,
+      role: regRole,
+      slotNo: regRole === 'L2_BANGAN' ? null : regSlotNo ? Number(regSlotNo) : null,
       phone: regPhone,
     });
     setIsSubmitting(false);
@@ -524,13 +526,43 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1">소속 슬롯</label>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      신청 권한 / 소속 *
+                    </label>
                     <select
-                      value={regSlotNo}
-                      onChange={(e) => setRegSlotNo(e.target.value)}
+                      value={regRole}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as Exclude<UserRole, 'L3_ADMIN'>;
+                        setRegRole(nextRole);
+                        if (nextRole !== 'L2_HP') {
+                          setRegSlotNo('');
+                        }
+                      }}
                       className="w-full text-xs font-bold px-3 py-2 border border-slate-300 rounded-xl bg-white"
                     >
-                      <option value="">미지정 (방안부/뷰어)</option>
+                      <option value="L2_HP">L2 HP 근무자</option>
+                      <option value="L2_BANGAN">L2 방안부</option>
+                      <option value="L1_VIEWER">L1 일반 조회</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      소속 슬롯 {regRole === 'L2_BANGAN' ? '(방안부 미배정)' : '(선택)'}
+                    </label>
+                    <select
+                      value={regSlotNo}
+                      disabled={regRole === 'L2_BANGAN'}
+                      onChange={(e) => {
+                        setRegSlotNo(e.target.value);
+                        if (e.target.value) {
+                          setRegRole('L2_HP');
+                        }
+                      }}
+                      className="w-full text-xs font-bold px-3 py-2 border border-slate-300 rounded-xl bg-white disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">
+                        {regRole === 'L2_BANGAN' ? '방안부 (슬롯 미배정)' : '미지정'}
+                      </option>
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => (
                         <option key={s} value={String(s)}>
                           Slot {s} (HP-0{s})
@@ -538,16 +570,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1">연락처 (선택)</label>
-                    <input
-                      type="tel"
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value)}
-                      placeholder="010-0000-0000"
-                      className="w-full text-xs font-medium px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                    />
-                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">연락처 (선택)</label>
+                  <input
+                    type="tel"
+                    value={regPhone}
+                    onChange={(e) => setRegPhone(e.target.value)}
+                    placeholder="010-0000-0000"
+                    className="w-full text-xs font-medium px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                  />
                 </div>
 
                 <button
@@ -675,7 +708,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
                   <span className="text-[10px] font-bold text-slate-500">비로그인 화면 체험 권한:</span>
                   <div className="flex items-center space-x-1">
-                    {(['L1_VIEWER', 'L2_HP', 'L3_ADMIN'] as UserRole[]).map((r) => (
+                    {(['L1_VIEWER', 'L2_HP', 'L2_BANGAN', 'L3_ADMIN'] as UserRole[]).map((r) => (
                       <button
                         key={r}
                         type="button"
@@ -686,7 +719,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             : 'bg-white text-slate-600 border-slate-200'
                         }`}
                       >
-                        {r.split('_')[0]}
+                        {r === 'L2_BANGAN' ? '방안부' : r.split('_')[0]}
                       </button>
                     ))}
                   </div>

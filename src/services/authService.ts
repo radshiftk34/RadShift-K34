@@ -257,6 +257,7 @@ export async function signUpWithDetails(params: {
   email?: string;
   password: string;
   displayName: string;
+  role?: Exclude<UserRole, 'L3_ADMIN'>;
   slotNo?: number | null;
   phone?: string;
 }): Promise<{ success: boolean; message: string; error?: string; autoLoggedIn?: boolean }> {
@@ -271,10 +272,26 @@ export async function signUpWithDetails(params: {
   }
   const cleanEmail = rawEmail || buildInternalAuthEmail(cleanEmpId);
   const cleanName = params.displayName.trim() || cleanEmpId || cleanEmail.split('@')[0];
-  const slotNo = params.slotNo && params.slotNo >= 1 && params.slotNo <= 9 ? params.slotNo : null;
-  const aliasCode = slotNo ? `HP-0${slotNo}` : 'HP-00';
+  const requestedRole: Exclude<UserRole, 'L3_ADMIN'> =
+    params.role === 'L2_BANGAN' || params.role === 'L2_HP' || params.role === 'L1_VIEWER'
+      ? params.role
+      : params.slotNo && params.slotNo >= 1 && params.slotNo <= 9
+      ? 'L2_HP'
+      : 'L1_VIEWER';
+  const slotNo =
+    requestedRole === 'L2_BANGAN'
+      ? null
+      : params.slotNo && params.slotNo >= 1 && params.slotNo <= 9
+      ? params.slotNo
+      : null;
+  const aliasCode = slotNo
+    ? `HP-0${slotNo}`
+    : requestedRole === 'L2_BANGAN'
+    ? 'BANGAN'
+    : 'HP-00';
   const isPrimaryAdmin =
     cleanEmail === PRIMARY_ADMIN_META.email || cleanEmpId === PRIMARY_ADMIN_META.employeeId;
+  const finalRole: UserRole = isPrimaryAdmin ? 'L3_ADMIN' : requestedRole;
 
   const { data, error } = await supabase.auth.signUp({
     email: cleanEmail,
@@ -284,6 +301,7 @@ export async function signUpWithDetails(params: {
         employee_id: cleanEmpId || null,
         display_name: cleanName,
         alias_code: aliasCode,
+        requested_role: finalRole,
         slot_no: slotNo,
         phone: params.phone?.trim() || null,
       },
@@ -300,7 +318,7 @@ export async function signUpWithDetails(params: {
     };
   }
 
-  // Ensure profile row exists if session was immediately issued
+  // Ensure profile row exists with requested role if session was immediately issued
   if (data.user && data.session) {
     await supabase.from('profiles').upsert(
       {
@@ -311,19 +329,28 @@ export async function signUpWithDetails(params: {
         alias_code: aliasCode,
         phone: params.phone?.trim() || null,
         slot_no: slotNo ?? (isPrimaryAdmin ? PRIMARY_ADMIN_META.slotNo : null),
-        role: isPrimaryAdmin ? 'L3_ADMIN' : 'L1_VIEWER',
+        role: finalRole,
         status: isPrimaryAdmin ? 'approved' : 'pending',
       },
       { onConflict: 'id' }
     );
   }
 
+  const roleLabel =
+    finalRole === 'L2_BANGAN'
+      ? 'L2 방안부'
+      : finalRole === 'L2_HP'
+      ? 'L2 HP 근무자'
+      : finalRole === 'L3_ADMIN'
+      ? 'L3 관리자'
+      : 'L1 일반 조회';
+
   return {
     success: true,
     autoLoggedIn: Boolean(data.session),
     message: isPrimaryAdmin
       ? '지정 관리자(L3_ADMIN) 계정이 등록되었습니다. 사번(ID)과 비밀번호로 바로 로그인하세요.'
-      : '사용자 등록이 완료되었습니다. 사번(ID)과 비밀번호로 바로 로그인할 수 있으며, L3 관리자 승인 후 휴가·대근 원장 접근이 활성화됩니다.',
+      : `${roleLabel} 계정으로 등록이 완료되었습니다. 사번(ID)과 비밀번호로 바로 로그인할 수 있으며, L3 관리자 승인 후 권한이 활성화됩니다.`,
   };
 }
 
@@ -419,8 +446,17 @@ export async function createUserByAdmin(params: {
   }
   const cleanEmail = rawEmail || buildInternalAuthEmail(cleanEmpId);
   const cleanName = params.displayName.trim() || cleanEmpId || cleanEmail.split('@')[0];
-  const slotNo = params.slotNo && params.slotNo >= 1 && params.slotNo <= 9 ? params.slotNo : null;
-  const aliasCode = slotNo ? `HP-0${slotNo}` : 'HP-00';
+  const slotNo =
+    params.role === 'L2_BANGAN'
+      ? null
+      : params.slotNo && params.slotNo >= 1 && params.slotNo <= 9
+      ? params.slotNo
+      : null;
+  const aliasCode = slotNo
+    ? `HP-0${slotNo}`
+    : params.role === 'L2_BANGAN'
+    ? 'BANGAN'
+    : 'HP-00';
 
   // Use ephemeral non-persisting client so the L3 Admin stays signed in
   const ephemeral = createEphemeralSupabaseClient();
@@ -432,6 +468,7 @@ export async function createUserByAdmin(params: {
         employee_id: cleanEmpId || null,
         display_name: cleanName,
         alias_code: aliasCode,
+        requested_role: params.role,
         slot_no: slotNo,
         phone: params.phone?.trim() || null,
       },
