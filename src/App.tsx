@@ -655,7 +655,11 @@ export default function App() {
         isAuthenticated={authSession.isAuthenticated}
         isApproved={authSession.isApproved}
         canSwitchRole={canSwitchRole}
+        userDisplayName={authSession.profile?.displayName}
+        userEmployeeId={authSession.profile?.employeeId}
+        userSlotNo={authSession.profile?.slotNo}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        onLogout={handleLogoutAndWipe}
       />
 
       {/* Main Body */}

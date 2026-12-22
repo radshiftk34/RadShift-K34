@@ -25,6 +25,7 @@ import {
   Lock,
   ShieldCheck,
   UserCog,
+  LogOut,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -42,7 +43,11 @@ interface HeaderProps {
   isAuthenticated?: boolean;
   isApproved?: boolean;
   canSwitchRole?: boolean;
+  userDisplayName?: string | null;
+  userEmployeeId?: string | null;
+  userSlotNo?: number | null;
   onOpenAuthModal?: () => void;
+  onLogout?: () => Promise<void> | void;
 }
 
 interface NavTabItem {
@@ -106,7 +111,11 @@ export const Header: React.FC<HeaderProps> = ({
   isAuthenticated = false,
   isApproved = false,
   canSwitchRole = true,
+  userDisplayName,
+  userEmployeeId,
+  userSlotNo,
   onOpenAuthModal,
+  onLogout,
 }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -249,39 +258,65 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </button>
 
-              {/* Security / Supabase Auth Pill */}
+              {/* Logged-in User Info Pill + Logout Button */}
               {onOpenAuthModal && (
                 <button
                   type="button"
                   onClick={onOpenAuthModal}
-                  className={`min-w-[38px] min-h-[38px] md:min-w-0 md:min-h-0 px-2 md:px-2.5 py-1.5 rounded-lg text-xs font-bold border flex items-center justify-center space-x-1 transition-colors ${
+                  className={`min-h-[38px] md:min-h-0 px-2 md:px-2.5 py-1.5 rounded-lg text-xs font-extrabold border flex items-center justify-center space-x-1.5 transition-colors max-w-[160px] sm:max-w-none ${
                     isAuthenticated && isApproved
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      ? 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
                       : isAuthenticated
-                      ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                      : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                      ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                      : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
                   }`}
                   title={
                     isAuthenticated && isApproved
-                      ? 'Supabase 승인 인증됨 (개인 근태·DC RLS 활성화)'
+                      ? `로그인 계정: ${userDisplayName || '사용자'}${userEmployeeId ? ` (${userEmployeeId})` : ''} · 클릭하여 내 계정/비밀번호 관리`
                       : isAuthenticated
                       ? '로그인됨 (L3 관리자 승인 대기 중)'
-                      : 'Supabase 보안 로그인 (휴가·대근 및 개인 DC 전략 RLS 잠금 해제)'
+                      : 'Supabase 보안 로그인'
                   }
-                  aria-label="보안 로그인 및 인증 상태"
+                  aria-label="로그인 계정 정보 및 설정"
                 >
                   {isAuthenticated && isApproved ? (
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
                   ) : (
-                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   )}
-                  <span className="hidden lg:inline">
-                    {isAuthenticated && isApproved
-                      ? 'RLS 인증됨'
-                      : isAuthenticated
-                      ? '승인대기'
-                      : '보안 로그인'}
+                  <span className="truncate">
+                    {isAuthenticated && userDisplayName ? (
+                      <>
+                        <span>{userDisplayName}</span>
+                        {userSlotNo ? (
+                          <span className="hidden xl:inline text-emerald-700 font-bold ml-1">
+                            (S{userSlotNo})
+                          </span>
+                        ) : userEmployeeId ? (
+                          <span className="hidden xl:inline text-emerald-700 font-mono font-bold ml-1">
+                            ({userEmployeeId})
+                          </span>
+                        ) : null}
+                      </>
+                    ) : isAuthenticated ? (
+                      '승인대기'
+                    ) : (
+                      '로그인'
+                    )}
                   </span>
+                </button>
+              )}
+
+              {isAuthenticated && onLogout && (
+                <button
+                  type="button"
+                  onClick={() => onLogout()}
+                  className="min-w-[38px] min-h-[38px] md:min-w-0 md:min-h-0 px-2 md:px-2.5 py-1.5 rounded-lg text-xs font-extrabold border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center space-x-1 transition-colors"
+                  title="로그아웃 및 로컬 캐시 삭제"
+                  aria-label="로그아웃"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">로그아웃</span>
                 </button>
               )}
 
@@ -511,6 +546,48 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Scrollable Body */}
             <div className="overflow-y-auto px-5 py-4 space-y-5 safe-bottom">
+              {/* Logged-in Account Card in Mobile Drawer */}
+              {isAuthenticated && userDisplayName && (
+                <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-emerald-950 truncate">
+                      {userDisplayName}
+                      {userEmployeeId ? ` (${userEmployeeId})` : ''}
+                    </div>
+                    <div className="text-[11px] font-bold text-emerald-700 mt-0.5">
+                      {currentRoleInfo.label}
+                      {userSlotNo ? ` · Slot ${userSlotNo}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onOpenAuthModal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMobileMenuOpen(false);
+                          onOpenAuthModal();
+                        }}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-800 text-xs font-extrabold"
+                      >
+                        내 계정
+                      </button>
+                    )}
+                    {onLogout && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMobileMenuOpen(false);
+                          onLogout();
+                        }}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-extrabold flex items-center space-x-1"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>로그아웃</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               {/* Secondary Navigation Tabs */}
               {mobileSecondaryTabs.length > 0 && (
                 <div>
