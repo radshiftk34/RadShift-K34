@@ -114,6 +114,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     unitLabel: string;
     memberName: string;
     code: string;
+    originalCode?: string;
     isOverridden: boolean;
     leave?: WorkRecord;
     relief?: WorkRecord;
@@ -309,7 +310,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     unitLabel: string;
     name: string;
     slotNo?: number;
-    shifts: { dateStr: string; code: string; isOverridden: boolean; slotNo?: number }[];
+    shifts: { dateStr: string; code: string; originalCode?: string; isOverridden: boolean; slotNo?: number }[];
     dCount: number;
     aCount: number;
     nCount: number;
@@ -678,7 +679,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
           X 휴무
         </span>
         <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-rose-600 text-white border-rose-700">
-          연차·교육 (휴가)
+          연차·출장·교육 (휴가)
         </span>
         <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-indigo-600 text-white border-indigo-700">
           +D/A/N대 (대근)
@@ -810,6 +811,11 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                     : undefined;
                   const reliefRec = cellRec?.relief;
                   const leaveRec = cellRec?.leave;
+                  const origCodeForLeave =
+                    shiftItem?.originalCode && shiftItem.originalCode !== '연차'
+                      ? shiftItem.originalCode
+                      : leaveRec?.own_scheduled_shift || code;
+                  const isManualLeaveOnly = !leaveRec && code === '연차';
                   const safeLeaveShort = leaveRec
                     ? (() => {
                         const safe = maskSensitiveLeaveSubType(leaveRec.sub_type, {
@@ -866,13 +872,15 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                       </div>
 
                       <div className="flex flex-col items-center gap-0.5 sm:gap-1 w-full">
-                        {leaveRec ? (
+                        {leaveRec || isManualLeaveOnly ? (
                           <div className="flex flex-col items-center gap-0.5 w-full">
-                            <span className="text-[10px] text-slate-500 line-through font-bold leading-none">
-                              {code}
-                            </span>
+                            {origCodeForLeave && origCodeForLeave !== '연차' && (
+                              <span className="text-[10px] text-slate-500 line-through font-bold leading-none">
+                                {origCodeForLeave}
+                              </span>
+                            )}
                             <span className="w-full max-w-[38px] text-center py-0.5 rounded-md text-[10px] sm:text-[11px] font-extrabold bg-rose-600 text-white leading-tight shadow-sm truncate">
-                              {safeLeaveShort}
+                              {leaveRec ? safeLeaveShort : '연차'}
                             </span>
                           </div>
                         ) : code ? (
@@ -992,6 +1000,11 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                             : undefined;
                           const leaveRec = cellRec?.leave;
                           const reliefRec = cellRec?.relief;
+                          const origCodeForLeave =
+                            s?.originalCode && s.originalCode !== '연차'
+                              ? s.originalCode
+                              : leaveRec?.own_scheduled_shift || code;
+                          const isManualLeaveOnly = !leaveRec && code === '연차';
                           const safeLeave = leaveRec
                             ? maskSensitiveLeaveSubType(leaveRec.sub_type, {
                                 isAdmin: currentRole === 'L3_ADMIN',
@@ -1016,6 +1029,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                                   unitLabel: row.unitLabel,
                                   memberName: row.name,
                                   code,
+                                  originalCode: s?.originalCode,
                                   isOverridden: Boolean(s?.isOverridden),
                                   leave: leaveRec,
                                   relief: reliefRec,
@@ -1069,15 +1083,19 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">
-                                {leaveRec ? (
+                                {leaveRec || isManualLeaveOnly ? (
                                   <>
-                                    <span className="text-xs text-slate-400 line-through font-bold">
-                                      {code}
-                                    </span>
+                                    {origCodeForLeave && origCodeForLeave !== '연차' && (
+                                      <span className="text-xs text-slate-400 line-through font-bold">
+                                        {origCodeForLeave}
+                                      </span>
+                                    )}
                                     <span className="px-2 py-1 rounded-lg text-xs font-extrabold bg-rose-600 text-white">
-                                      {safeLeave === '휴가(비공개)'
-                                        ? '휴가'
-                                        : formatShortLeave(safeLeave || leaveRec.sub_type)}
+                                      {leaveRec
+                                        ? safeLeave === '휴가(비공개)'
+                                          ? '휴가'
+                                          : formatShortLeave(safeLeave || leaveRec.sub_type)
+                                        : '연차'}
                                     </span>
                                   </>
                                 ) : (
@@ -1285,6 +1303,11 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                         const cellRec = s.slotNo ? workRecordMap[`${s.dateStr}_${s.slotNo}`] : undefined;
                         const leaveRec = cellRec?.leave;
                         const reliefRec = cellRec?.relief;
+                        const origCodeForLeave =
+                          s.originalCode && s.originalCode !== '연차'
+                            ? s.originalCode
+                            : leaveRec?.own_scheduled_shift || s.code;
+                        const isManualLeaveOnly = !leaveRec && s.code === '연차';
                         const safeLeaveSub = leaveRec
                           ? maskSensitiveLeaveSubType(leaveRec.sub_type, {
                               isAdmin: currentRole === 'L3_ADMIN',
@@ -1313,6 +1336,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                                 unitLabel: row.unitLabel,
                                 memberName: row.name,
                                 code: s.code,
+                                originalCode: s.originalCode,
                                 isOverridden: s.isOverridden,
                                 leave: leaveRec,
                                 relief: reliefRec,
@@ -1338,7 +1362,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                               /* Same-day LEAVE + RELIEF: show BOTH clearly without hiding either */
                               <div
                                 className="inline-flex flex-col items-center justify-center gap-0.5 leading-none"
-                                title={`${s.dateStr} ${displayName}: ${safeLeaveSub} (기존 ${s.code}) + ${reliefMeta.targetUnitNo}호기 ${reliefRec.relief_shift} 대근`}
+                                title={`${s.dateStr} ${displayName}: ${safeLeaveSub} (기존 ${origCodeForLeave}) + ${reliefMeta.targetUnitNo}호기 ${reliefRec.relief_shift} 대근`}
                               >
                                 <span
                                   className={`px-1 py-0.5 rounded bg-rose-600 text-white font-extrabold leading-none ${
@@ -1355,24 +1379,26 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                                   +{reliefMeta.chipText}
                                 </span>
                               </div>
-                            ) : leaveRec ? (
+                            ) : leaveRec || isManualLeaveOnly ? (
                               <div
                                 className="inline-flex flex-col items-center justify-center gap-0.5 leading-none"
-                                title={`${s.dateStr} ${displayName}: ${safeLeaveSub} (기존 ${s.code})`}
+                                title={`${s.dateStr} ${displayName}: ${leaveRec ? safeLeaveSub : '연차'} (기존 ${origCodeForLeave})`}
                               >
-                                <span
-                                  className={`text-slate-500 line-through font-bold leading-none ${
-                                    isComfortable ? 'text-[10.5px]' : 'text-[9.5px]'
-                                  }`}
-                                >
-                                  {s.code}
-                                </span>
+                                {origCodeForLeave && origCodeForLeave !== '연차' && (
+                                  <span
+                                    className={`text-slate-500 line-through font-bold leading-none ${
+                                      isComfortable ? 'text-[10.5px]' : 'text-[9.5px]'
+                                    }`}
+                                  >
+                                    {origCodeForLeave}
+                                  </span>
+                                )}
                                 <span
                                   className={`px-1.5 py-0.5 rounded-md bg-rose-600 text-white font-extrabold leading-none shadow-sm ${
                                     isComfortable ? 'text-[11px]' : 'text-[10px]'
                                   }`}
                                 >
-                                  {shortLeaveLabel}
+                                  {leaveRec ? shortLeaveLabel : '연차'}
                                 </span>
                               </div>
                             ) : reliefRec && reliefMeta && s.code === 'X' ? (
@@ -1519,21 +1545,29 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
 
             <div className="space-y-2.5 text-sm">
               {/* Scheduled Shift */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-                <div>
-                  <span className="text-xs font-bold text-slate-500 block">정규 배정 근무</span>
-                  <span className="text-sm font-extrabold text-slate-900">
-                    {describeShiftCode(inspectedCell.code)}
-                  </span>
-                </div>
-                <span
-                  className={`px-3 py-1.5 rounded-lg text-sm font-extrabold border ${getExcelBadgeStyle(
-                    inspectedCell.code
-                  )}`}
-                >
-                  {inspectedCell.code || '-'}
-                </span>
-              </div>
+              {(() => {
+                const regularCode =
+                  inspectedCell.originalCode ||
+                  inspectedCell.leave?.own_scheduled_shift ||
+                  inspectedCell.code;
+                return (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="text-xs font-bold text-slate-500 block">정규 배정 근무</span>
+                      <span className="text-sm font-extrabold text-slate-900">
+                        {describeShiftCode(regularCode)}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-3 py-1.5 rounded-lg text-sm font-extrabold border ${getExcelBadgeStyle(
+                        regularCode
+                      )}`}
+                    >
+                      {regularCode || '-'}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {/* Leave Info */}
               {inspectedCell.leave && (() => {

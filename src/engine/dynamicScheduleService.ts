@@ -10,6 +10,7 @@ export interface DynamicMasterRow {
   shifts: {
     dateStr: string;
     code: ShiftCode | string;
+    originalCode?: ShiftCode | string;
     isOverridden?: boolean;
     slotNo?: number;
   }[];
@@ -498,9 +499,10 @@ export function buildDynamicMasterMonths(
           }
           const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
           const cellKey = s ? `${d.dateStr}_${s.slotNo}` : '';
-          const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : s?.shiftCode || 'X';
+          const origCode = s?.shiftCode || 'X';
+          const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : origCode;
           const isOverridden = Boolean(cellKey && overrides[cellKey]);
-          return { dateStr: d.dateStr, code: activeCode, isOverridden, slotNo: cfg.displaySlotNo };
+          return { dateStr: d.dateStr, code: activeCode, originalCode: origCode, isOverridden, slotNo: cfg.displaySlotNo };
         });
 
         let dCountA = 0, aCountA = 0, nCountA = 0;
@@ -530,9 +532,10 @@ export function buildDynamicMasterMonths(
           }
           const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
           const cellKey = s ? `${d.dateStr}_${s.slotNo}` : '';
-          const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : s?.shiftCode || 'X';
+          const origCode = s?.shiftCode || 'X';
+          const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : origCode;
           const isOverridden = Boolean(cellKey && overrides[cellKey]);
-          return { dateStr: d.dateStr, code: activeCode, isOverridden, slotNo: cfg.displaySlotNo };
+          return { dateStr: d.dateStr, code: activeCode, originalCode: origCode, isOverridden, slotNo: cfg.displaySlotNo };
         });
 
         let dCountB = 0, aCountB = 0, nCountB = 0;
@@ -577,9 +580,10 @@ export function buildDynamicMasterMonths(
 
           const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
           const cellKey = s ? `${d.dateStr}_${s.slotNo}` : '';
-          const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : s?.shiftCode || 'X';
+          const origCode = s?.shiftCode || 'X';
+          const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : origCode;
           const isOverridden = Boolean(cellKey && overrides[cellKey]);
-          return { dateStr: d.dateStr, code: activeCode, isOverridden, slotNo: cfg.displaySlotNo };
+          return { dateStr: d.dateStr, code: activeCode, originalCode: origCode, isOverridden, slotNo: cfg.displaySlotNo };
         });
 
         let dCount = 0, aCount = 0, nCount = 0;

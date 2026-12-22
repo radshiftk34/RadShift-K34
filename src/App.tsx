@@ -414,7 +414,12 @@ export default function App() {
   );
 
   const handleExportExcel = () => {
-    exportScheduleToExcel(schedule2026, schedule2027, year, slotMembers, overrides);
+    exportScheduleToExcel(schedule2026, schedule2027, year, slotMembers, overrides, {
+      workRecords,
+      anonymize,
+      currentRole,
+      currentUserSlotNo: authSession.profile?.slotNo,
+    });
   };
 
   // Auto-redirect if current activeTab is L3 only and role changes to non-L3
@@ -472,6 +477,9 @@ export default function App() {
             slotMembers={slotMembers}
             schedule={fullSchedule}
             overrides={overrides}
+            workRecords={workRecords}
+            currentRole={currentRole}
+            currentUserSlotNo={authSession.profile?.slotNo}
           />
         )}
 

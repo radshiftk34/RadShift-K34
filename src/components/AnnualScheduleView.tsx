@@ -25,8 +25,11 @@ import {
   DEFAULT_SLOT_MEMBERS,
 } from '../data/slotMembersData';
 import { DaySchedule, ShiftCode } from '../engine/types';
+import { WorkRecord } from '../engine/reliefEngine';
+import { UserRole } from '../services/supabaseClient';
 import { isHoliday, getHolidayName } from '../engine/holidays';
 import { buildDynamicMasterMonths } from '../engine/dynamicScheduleService';
+import { maskSensitiveLeaveSubType } from '../utils/privacy';
 import {
   loadPersistedViewState,
   savePersistedViewState,
@@ -40,6 +43,9 @@ interface AnnualScheduleViewProps {
   onYearChange?: (year: number) => void;
   slotMembers?: SlotMemberData[];
   overrides?: Record<string, ShiftCode>;
+  workRecords?: WorkRecord[];
+  currentRole?: UserRole;
+  currentUserSlotNo?: number;
 }
 
 export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
@@ -50,6 +56,9 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
   onYearChange,
   slotMembers = DEFAULT_SLOT_MEMBERS,
   overrides = {},
+  workRecords = [],
+  currentRole = 'L3_ADMIN',
+  currentUserSlotNo,
 }) => {
   const [selectedYear, setSelectedYear] = useState<2026 | 2027>(() =>
     initialYear === 2027 ? 2027 : 2026
@@ -75,6 +84,38 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
   const [showComparison, setShowComparison] = useState<boolean>(true);
   const [showCredit, setShowCredit] = useState<boolean>(true);
   const [showTimeline, setShowTimeline] = useState<boolean>(true);
+  const [showLegendMobile, setShowLegendMobile] = useState<boolean>(false);
+
+  const workRecordMap = useMemo(() => {
+    const map: Record<string, { leave?: WorkRecord; relief?: WorkRecord }> = {};
+    for (const r of workRecords) {
+      if (r.status === 'CANCELLED') continue;
+      const key = `${r.date}_${r.slot_no}`;
+      if (!map[key]) map[key] = {};
+      if (r.record_type === 'LEAVE') map[key].leave = r;
+      if (r.record_type === 'RELIEF') map[key].relief = r;
+    }
+    return map;
+  }, [workRecords]);
+
+  const formatShortLeave = (subType: string) => {
+    if (subType.includes('연차')) return '연차';
+    if (subType.includes('공가')) return '공가';
+    if (subType.includes('질병')) return '질병';
+    if (subType.includes('교육')) return '교육';
+    if (subType.includes('출장')) return '출장';
+    if (subType.includes('돌봄')) return '돌봄';
+    if (subType.includes('장기')) return '장기';
+    return '휴가';
+  };
+
+  const getReliefChipText = (relief: WorkRecord, ownUnit: string) => {
+    const ownUnitNo = ownUnit === '3' || ownUnit === '3호기' ? 3 : 4;
+    const targetUnitNo = relief.unit_no === 3 || relief.unit_no === 4 ? relief.unit_no : ownUnitNo;
+    const isCrossUnit = relief.same_unit_match === false || targetUnitNo !== ownUnitNo;
+    const shift = relief.relief_shift || '대';
+    return isCrossUnit ? `${targetUnitNo}${shift}대` : `${shift}대`;
+  };
 
   const handleYearToggle = (targetYear: 2026 | 2027) => {
     setSelectedYear(targetYear);
@@ -126,38 +167,34 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* 1. Official Banner (matching Excel Header) */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-lg border border-slate-700">
-        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+      {/* 1. Unified Clean Header Card (Matching MonthlyMatrix UI) */}
+      <div className="bg-white rounded-2xl p-3.5 sm:p-4 shadow-sm border border-slate-200 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-bold bg-teal-400 text-slate-950 flex items-center space-x-1 shrink-0">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-extrabold bg-teal-100 text-teal-900 border border-teal-300 flex items-center space-x-1 shrink-0">
                 <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>엑셀 공식 양식 원본</span>
+                <span>연간 엑셀 양식</span>
               </span>
-              <span className="text-xs text-teal-200 font-medium">
+              <span className="text-xs text-slate-600 font-bold">
                 고리 3,4호기 HP 교대근무 84일 9칸 원형 큐 ({selectedYear}년도)
               </span>
             </div>
-            <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white mt-1.5">
+            <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-slate-950 mt-1">
               {currentData.title}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-4xl leading-relaxed">
-              {currentData.subtitle}
-            </p>
           </div>
 
           {/* Action Buttons & Year Selector */}
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            {/* Quick Year Switcher Pills */}
-            <div className="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-600/80">
+            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
               <button
                 type="button"
                 onClick={() => handleYearToggle(2026)}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-black transition-all whitespace-nowrap ${
+                className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap ${
                   selectedYear === 2026
-                    ? 'bg-teal-500 text-slate-950 shadow-sm'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-200'
                 }`}
               >
                 2026년 (9인)
@@ -165,10 +202,10 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleYearToggle(2027)}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-black transition-all whitespace-nowrap ${
+                className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap ${
                   selectedYear === 2027
-                    ? 'bg-brand-500 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-slate-200'
                 }`}
               >
                 2027년 (9인)
@@ -178,7 +215,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
             <button
               type="button"
               onClick={() => window.print()}
-              className="hidden sm:inline-flex items-center space-x-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-600 transition-colors"
+              className="hidden sm:inline-flex items-center space-x-1.5 min-h-[38px] px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 text-xs font-extrabold rounded-xl border border-slate-300 transition-colors"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>인쇄</span>
@@ -186,46 +223,59 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
             <button
               type="button"
               onClick={onExportExcel}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center space-x-1.5 px-3.5 sm:px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-all"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center space-x-1.5 min-h-[38px] px-3.5 sm:px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl shadow-sm transition-all"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span>엑셀(.xlsx) 다운로드</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setShowLegendMobile((v) => !v)}
+              className="sm:hidden inline-flex items-center space-x-1.5 min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-extrabold text-slate-700"
+              aria-expanded={showLegendMobile}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <span>범례</span>
+              {showLegendMobile ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           </div>
         </div>
+      </div>
 
-        {/* Color Legend Bar */}
-        <div className="mt-3 sm:mt-4 pt-3 border-t border-slate-700/80 flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
-          <span className="text-slate-300 font-bold mr-1 flex items-center">
-            <Sparkles className="w-3.5 h-3.5 mr-1 text-amber-300" />
-            범례:
-          </span>
-          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#fde2cb] text-[#8a3800] border-[#f9cb9c]">
-            3D/4D 통상Day
-          </span>
-          {selectedYear === 2027 && (
-            <>
-              <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#fef3c7] text-[#92400e] border-[#fde68a]">
-                3D*/4D* 스왑
-              </span>
-              <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#d1fae5] text-[#065f46] border-[#a7f3d0]">
-                일근 방안부
-              </span>
-            </>
-          )}
-          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#e0f2fe] text-[#0369a1] border-[#bae6fd]">
-            D 주간
-          </span>
-          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#fef9c3] text-[#854d0e] border-[#fef08a]">
-            A 오후
-          </span>
-          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-[#f3e8ff] text-[#6b21a8] border-[#e9d5ff]">
-            N/3N 야간
-          </span>
-          <span className="px-2 py-0.5 rounded border text-[10.5px] sm:text-[11px] font-bold bg-slate-100 text-slate-500 border-slate-300">
-            X 휴무
-          </span>
-        </div>
+      {/* High-Contrast Color Legend Bar (Identical to MonthlyMatrix) */}
+      <div
+        className={`${
+          showLegendMobile ? 'flex' : 'hidden sm:flex'
+        } bg-white px-3.5 sm:px-4 py-2.5 rounded-2xl border border-slate-200 flex-wrap items-center gap-2 text-xs shadow-sm`}
+      >
+        <span className="text-slate-700 font-extrabold mr-1 flex items-center">
+          <Sparkles className="w-3.5 h-3.5 mr-1 text-amber-500" />
+          근무 범례:
+        </span>
+        <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-sky-100 text-sky-900 border-sky-400">
+          D 주간
+        </span>
+        <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-amber-100 text-amber-950 border-amber-400">
+          A 오후
+        </span>
+        <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-purple-100 text-purple-950 border-purple-400">
+          N 야간
+        </span>
+        <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-orange-200/90 text-orange-950 border-orange-400">
+          3D/4D 통상Day
+        </span>
+        <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-emerald-100 text-emerald-950 border-emerald-400">
+          일근 방안부
+        </span>
+        <span className="px-2.5 py-1 rounded-md border text-xs font-bold bg-slate-100 text-slate-600 border-slate-300">
+          X 휴무
+        </span>
+        <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-rose-600 text-white border-rose-700">
+          연차·출장·교육 (휴가)
+        </span>
+        <span className="px-2.5 py-1 rounded-md border text-xs font-extrabold bg-indigo-600 text-white border-indigo-700">
+          +D/A/N대 (대근)
+        </span>
       </div>
 
       {/* Month Navigation Pills (horizontally scrollable without shrinking on mobile) */}
@@ -358,22 +408,19 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                 )}
               </div>
 
-              {/* Table Container */}
+              {/* Table Container (Unified with MonthlyMatrix Design) */}
               <div
-                className="overflow-x-auto touch-pan-x-y"
+                className="overflow-x-auto touch-pan-x-y matrix-scrollbar"
                 role="region"
                 tabIndex={0}
                 aria-label={`${selectedYear}년 ${m.month}월 교대근무표`}
               >
-                <table className="w-full text-xs divide-y divide-slate-200 border-collapse table-auto">
+                <table className="w-full text-xs border-separate border-spacing-0 table-auto tabular-nums-strict">
                   <thead>
                     {/* Row 1: Day numbers */}
-                    <tr className="bg-[#ccfbf1]/50 text-slate-800">
-                      <th className="sticky left-0 z-20 bg-[#ccfbf1] px-1.5 py-1.5 text-center font-bold w-[52px] min-w-[52px] whitespace-nowrap border-r border-slate-300">
-                        호기
-                      </th>
-                      <th className="sticky left-[52px] z-20 bg-[#ccfbf1] px-2 py-1.5 text-left font-bold w-16 sm:w-20 min-w-[66px] whitespace-nowrap border-r border-slate-300 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]">
-                        성명
+                    <tr className="bg-teal-50 text-slate-900">
+                      <th className="sticky left-0 z-20 bg-teal-100 px-2.5 sm:px-3 py-2 text-left font-extrabold text-xs sm:text-[13px] min-w-[104px] sm:min-w-[140px] whitespace-nowrap border-r border-b border-slate-300 shadow-[3px_0_8px_-3px_rgba(15,23,42,0.16)]">
+                        호기 / 성명
                       </th>
                       {m.days.map((dayNum: number, idx: number) => {
                         const monthStr = String(m.month).padStart(2, '0');
@@ -382,36 +429,33 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                         const isHol = isHoliday(dateStr);
                         const holName = getHolidayName(dateStr);
                         const dow = m.dows[idx] || '';
-                        const isWeekend = dow === '토' || dow === '일';
                         const isSunday = dow === '일';
+                        const isSaturday = dow === '토';
                         return (
                           <th
                             key={dayNum}
                             title={holName || undefined}
-                            className={`px-0.5 py-1 text-center font-extrabold w-7 min-w-[26px] max-w-[28px] border-r border-slate-200 ${
+                            className={`px-1 py-1.5 text-center font-extrabold min-w-[32px] border-r border-b border-slate-300 ${
                               isHol || isSunday
-                                ? 'bg-red-100/70 text-red-700'
-                                : isWeekend
-                                ? 'bg-blue-100/70 text-blue-700'
-                                : 'text-slate-800'
+                                ? 'bg-rose-100 text-rose-800'
+                                : isSaturday
+                                ? 'bg-blue-100 text-blue-800'
+                                : 'text-slate-900'
                             }`}
                           >
-                            <span className="text-xs">{dayNum}</span>
+                            <span className="text-xs sm:text-[13px]">{dayNum}</span>
                           </th>
                         );
                       })}
-                      <th className="px-3 py-1.5 text-left font-bold bg-[#ccfbf1] text-slate-800 border-l border-slate-300 min-w-[160px] w-auto">
+                      <th className="px-3 py-2 text-left font-extrabold text-xs bg-teal-100 text-slate-900 border-l border-b border-slate-300 min-w-[160px] w-auto">
                         비 고
                       </th>
                     </tr>
 
                     {/* Row 2: Days of Week */}
-                    <tr className="bg-[#ccfbf1]/30 text-slate-700 border-b border-slate-300">
-                      <th className="sticky left-0 z-20 bg-[#e6fef9] px-1.5 py-1 text-center font-semibold text-[11px] w-[52px] min-w-[52px] whitespace-nowrap border-r border-slate-300">
-                        -
-                      </th>
-                      <th className="sticky left-[52px] z-20 bg-[#e6fef9] px-2 py-1 text-left font-semibold text-[11px] w-16 sm:w-20 min-w-[66px] whitespace-nowrap border-r border-slate-300 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]">
-                        요일
+                    <tr className="bg-teal-50/90 text-slate-700">
+                      <th className="sticky left-0 z-20 bg-teal-50 px-2.5 sm:px-3 py-1 text-left font-bold text-[11px] text-slate-700 whitespace-nowrap border-r border-b-2 border-slate-300 shadow-[3px_0_8px_-3px_rgba(15,23,42,0.16)]">
+                        84일 주기
                       </th>
                       {m.dows.map((dow: string, idx: number) => {
                         const dayNum = m.days[idx];
@@ -426,148 +470,230 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
                           <th
                             key={idx}
                             title={holName || undefined}
-                            className={`px-0.5 py-1 text-center font-bold text-[10px] sm:text-[11px] w-7 min-w-[24px] max-w-[28px] border-r border-slate-200 ${
+                            className={`px-1 py-1 text-center font-extrabold text-[11px] border-r border-b-2 border-slate-300 ${
                               isHol || isSunday
-                                ? 'text-red-600 bg-red-50'
+                                ? 'text-rose-700 bg-rose-50'
                                 : isSaturday
-                                ? 'text-blue-600 bg-blue-50'
-                                : 'text-slate-600'
+                                ? 'text-blue-700 bg-blue-50'
+                                : 'text-slate-700 bg-slate-50'
                             }`}
                           >
                             {dow}
                           </th>
                         );
                       })}
-                      <th className="px-3 py-1 text-left font-semibold text-[11px] bg-[#ccfbf1]/40 text-slate-600 border-l border-slate-300">
+                      <th className="px-3 py-1 text-left font-bold text-[11px] bg-teal-50 text-slate-700 border-l border-b-2 border-slate-300">
                         운영 특이사항
                       </th>
                     </tr>
                   </thead>
 
-                  {/* Body: Members */}
-                  <tbody className="divide-y divide-slate-200 bg-white">
-                    {m.members.map((mem: any, memIdx: number) => {
-                      // 2027년 정상 9인 모드: 8+1 지원조 행은 숨김 처리
-                      if (selectedYear === 2027 && mem.name.includes('지원')) {
-                        return null;
-                      }
+                  {/* Body: Members (Unified with MonthlyMatrix Unit Divider, Zebra & Double-Badge) */}
+                  <tbody className="bg-white">
+                    {(() => {
+                      const visibleMembers = m.members.filter(
+                        (mem: any) => !(selectedYear === 2027 && mem.name.includes('지원'))
+                      );
+                      return visibleMembers.map((mem: any, memIdx: number) => {
+                        const prevMem = memIdx > 0 ? visibleMembers[memIdx - 1] : null;
+                        const isUnitBoundary = prevMem !== null && prevMem.unit !== mem.unit;
+                        const isZebra = memIdx % 2 === 1;
+                        const resolvedMemberName = mem.name;
 
-                      const resolvedMemberName = mem.name;
+                        const unitLabel =
+                          mem.unitLabel ||
+                          (mem.unit === '3'
+                            ? '3호기'
+                            : mem.unit === '4'
+                            ? '4호기'
+                            : mem.unit === '지원'
+                            ? '지원'
+                            : `${mem.unit}호기`);
 
-                      const unitLabel =
-                        mem.unitLabel ||
-                        (mem.unit === '3'
-                          ? '3호기'
-                          : mem.unit === '4'
-                          ? '4호기'
-                          : mem.unit === '지원'
-                          ? '지원'
-                          : `${mem.unit}호기`);
+                        const isUnit3 = mem.unit === '3' || mem.unit === '3호기';
+                        const isUnit4 = mem.unit === '4' || mem.unit === '4호기';
+                        const isSupport = mem.unit === '지원';
+                        const shortUnit = isUnit3 ? '3U' : isUnit4 ? '4U' : '지원';
 
-                      const isUnit3 = mem.unit === '3' || mem.unit === '3호기';
-                      const isUnit4 = mem.unit === '4' || mem.unit === '4호기';
-                      const isSupport = mem.unit === '지원';
+                        const unitBadgeStyle = isUnit3
+                          ? 'bg-blue-100 text-blue-900 border-blue-300'
+                          : isUnit4
+                          ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                          : isSupport
+                          ? 'bg-purple-100 text-purple-900 border-purple-300'
+                          : 'bg-slate-100 text-slate-700 border-slate-300';
 
-                      const unitBadgeStyle = isUnit3
-                        ? 'bg-blue-100 text-blue-800 border-blue-200'
-                        : isUnit4
-                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                        : isSupport
-                        ? 'bg-purple-100 text-purple-800 border-purple-200'
-                        : 'bg-slate-100 text-slate-700 border-slate-200';
+                        const displayName = getAnonymizedName(resolvedMemberName, anonymize);
+                        const lookupSlotNo = mem.originalSlotNo || mem.slotNo;
 
-                      const displayName = getAnonymizedName(resolvedMemberName, anonymize);
-
-                      return (
-                        <tr
-                          key={`${resolvedMemberName}_${mem.unit}_${memIdx}`}
-                          className="hover:bg-slate-50/70 transition-colors"
-                        >
-                          {/* Unit Cell (Sticky) */}
-                          <td className="sticky left-0 z-10 bg-white px-1.5 py-1 text-center font-bold border-r border-slate-200 whitespace-nowrap w-[52px] min-w-[52px]">
-                            <span
-                              className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] sm:text-[11px] font-black border ${unitBadgeStyle}`}
+                        return (
+                          <tr
+                            key={`${resolvedMemberName}_${mem.unit}_${memIdx}`}
+                            className={`group transition-colors ${
+                              isZebra ? 'bg-slate-50/45' : 'bg-white'
+                            } hover:bg-brand-50/40`}
+                          >
+                            {/* Combined Sticky Unit / Name Cell (Matching MonthlyMatrix) */}
+                            <td
+                              className={`sticky left-0 z-10 px-2.5 sm:px-3 py-1.5 border-r border-b border-slate-200 shadow-[3px_0_8px_-3px_rgba(15,23,42,0.12)] whitespace-nowrap ${
+                                isUnitBoundary ? 'border-t-2 border-t-slate-400' : ''
+                              } ${isZebra ? 'bg-slate-50' : 'bg-white'} group-hover:bg-brand-50`}
                             >
-                              {unitLabel}
-                            </span>
-                          </td>
-
-                          {/* Name Cell (Sticky) */}
-                          <td className="sticky left-[52px] z-10 bg-white px-2 py-1 font-bold text-slate-900 border-r border-slate-200 whitespace-nowrap w-16 sm:w-20 min-w-[66px] shadow-[2px_0_6px_-2px_rgba(15,23,42,0.12)]">
-                            <div className="flex items-center space-x-1 whitespace-nowrap">
-                              <span className="text-xs font-bold tracking-tight">{displayName}</span>
-                              {mem.slotNo && (
-                                <span className="text-[9.5px] px-1 py-0.2 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200 whitespace-nowrap">
-                                  S{mem.slotNo}
+                              <div className="flex items-center space-x-1.5 sm:space-x-2">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-extrabold border shrink-0 ${unitBadgeStyle}`}
+                                >
+                                  <span className="sm:hidden">{shortUnit}</span>
+                                  <span className="hidden sm:inline">{unitLabel}</span>
                                 </span>
-                              )}
-                              {mem.name.includes('지원') && (
-                                <span className="text-[10px] px-1 py-0.2 rounded bg-amber-100 text-amber-800 font-bold whitespace-nowrap">
-                                  일근
+                                <span className="font-extrabold text-slate-950 text-[13px] tracking-tight">
+                                  {displayName}
                                 </span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Shifts */}
-                          {mem.shifts.map((codeItem: any, sIdx: number) => {
-                            const code = typeof codeItem === 'string' ? codeItem : codeItem?.code || '-';
-                            const badgeStyle = getExcelBadgeStyle(code);
-                            const dow = m.dows[sIdx];
-                            const isSunday = dow === '일';
-                            const isSaturday = dow === '토';
-
-                            return (
-                              <td
-                                key={sIdx}
-                                className={`px-0 py-0.5 text-center border-r border-slate-200 ${
-                                  isSunday
-                                    ? 'bg-red-50/20'
-                                    : isSaturday
-                                    ? 'bg-blue-50/20'
-                                    : ''
-                                }`}
-                              >
-                                {code && code !== '-' ? (
-                                  <span
-                                    className={`inline-block w-5.5 h-5.5 sm:w-6 sm:h-6 leading-[22px] sm:leading-6 rounded-md text-[10px] sm:text-[11px] font-black border ${badgeStyle}`}
-                                  >
-                                    {code}
-                                  </span>
-                                ) : (
-                                  <span className="inline-block w-5.5 h-5.5 sm:w-6 sm:h-6 leading-[22px] sm:leading-6 text-slate-300 text-[10px]">
-                                    -
+                                {mem.slotNo && (
+                                  <span className="hidden sm:inline text-[11px] text-slate-500 font-bold">
+                                    S{mem.slotNo}
                                   </span>
                                 )}
-                              </td>
-                            );
-                          })}
-
-                          {/* Remark: Rowspanned for the entire month, zero horizontal dividing lines */}
-                          {memIdx === 0 && (
-                            <td
-                              rowSpan={m.members.length}
-                              className="px-3 py-2 text-left text-[11px] text-slate-700 align-top border-l border-slate-300 bg-white"
-                            >
-                              {m.remark ? (
-                                <div className="space-y-1 text-amber-900 font-medium leading-relaxed">
-                                  {m.remark
-                                    .split('\n')
-                                    .filter(Boolean)
-                                    .map((line: string, lIdx: number) => (
-                                      <div key={lIdx} className="leading-tight">
-                                        {line}
-                                      </div>
-                                    ))}
-                                </div>
-                              ) : (
-                                <span className="text-slate-300">-</span>
-                              )}
+                              </div>
                             </td>
-                          )}
-                        </tr>
-                      );
-                    })}
+
+                            {/* Shifts (Matching MonthlyMatrix Double-Badge & Strikethrough) */}
+                            {mem.shifts.map((codeItem: any, sIdx: number) => {
+                              const code = typeof codeItem === 'string' ? codeItem : codeItem?.code || '-';
+                              const originalCode =
+                                typeof codeItem === 'object' && codeItem?.originalCode
+                                  ? String(codeItem.originalCode)
+                                  : code;
+                              const dayNum = m.days[sIdx];
+                              const dateStr =
+                                typeof codeItem === 'object' && codeItem?.dateStr
+                                  ? codeItem.dateStr
+                                  : `${selectedYear}-${String(m.month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                              const badgeStyle = getExcelBadgeStyle(code);
+                              const dow = m.dows[sIdx];
+                              const isHol = isHoliday(dateStr);
+                              const isWeekendOrHol = dow === '일' || dow === '토' || isHol;
+
+                              const cellRec = lookupSlotNo
+                                ? workRecordMap[`${dateStr}_${lookupSlotNo}`]
+                                : undefined;
+                              const leaveRec = cellRec?.leave;
+                              const reliefRec = cellRec?.relief;
+                              const safeLeaveSub = leaveRec
+                                ? maskSensitiveLeaveSubType(leaveRec.sub_type, {
+                                    isAdmin: currentRole === 'L3_ADMIN',
+                                    isOwnRecord: Boolean(currentUserSlotNo && lookupSlotNo === currentUserSlotNo),
+                                    forceMask: anonymize,
+                                  })
+                                : '';
+                              const shortLeaveLabel = leaveRec
+                                ? safeLeaveSub === '휴가(비공개)'
+                                  ? '휴가'
+                                  : formatShortLeave(safeLeaveSub)
+                                : '';
+                              const origCodeForLeave =
+                                originalCode && originalCode !== '연차'
+                                  ? originalCode
+                                  : leaveRec?.own_scheduled_shift || code;
+                              const isManualLeaveOnly = !leaveRec && code === '연차';
+                              const reliefChip = reliefRec
+                                ? getReliefChipText(reliefRec, mem.unit)
+                                : '';
+
+                              return (
+                                <td
+                                  key={sIdx}
+                                  className={`px-0.5 py-1 text-center align-middle border-b border-r border-slate-200 ${
+                                    isUnitBoundary ? 'border-t-2 border-t-slate-400' : ''
+                                  } ${
+                                    leaveRec || isManualLeaveOnly
+                                      ? 'bg-rose-50/80'
+                                      : reliefRec
+                                      ? 'bg-indigo-50/65'
+                                      : isWeekendOrHol
+                                      ? 'bg-slate-100/50'
+                                      : ''
+                                  }`}
+                                >
+                                  {leaveRec && reliefRec ? (
+                                    <div className="inline-flex flex-col items-center justify-center gap-0.5 leading-none">
+                                      <span className="px-1 py-0.5 rounded bg-rose-600 text-white font-extrabold text-[9.5px] leading-none">
+                                        {shortLeaveLabel}
+                                      </span>
+                                      <span className="px-1 py-0.5 rounded bg-indigo-600 text-white font-extrabold text-[9.5px] leading-none">
+                                        +{reliefChip}
+                                      </span>
+                                    </div>
+                                  ) : leaveRec || isManualLeaveOnly ? (
+                                    <div
+                                      className="inline-flex flex-col items-center justify-center gap-0.5 leading-none"
+                                      title={`${dateStr} ${displayName}: ${leaveRec ? safeLeaveSub : '연차'} (기존 ${origCodeForLeave})`}
+                                    >
+                                      {origCodeForLeave && origCodeForLeave !== '연차' && (
+                                        <span className="text-[9.5px] text-slate-500 line-through font-bold leading-none">
+                                          {origCodeForLeave}
+                                        </span>
+                                      )}
+                                      <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white font-extrabold text-[10px] leading-none shadow-sm">
+                                        {leaveRec ? shortLeaveLabel : '연차'}
+                                      </span>
+                                    </div>
+                                  ) : reliefRec && originalCode === 'X' ? (
+                                    <span className="inline-flex items-center justify-center min-w-[28px] min-h-[24px] px-1 rounded-lg font-extrabold bg-indigo-600 text-white border border-indigo-700 text-[10.5px] leading-none shadow-sm">
+                                      {reliefChip}
+                                    </span>
+                                  ) : reliefRec ? (
+                                    <div className="inline-flex flex-col items-center justify-center gap-0.5 leading-none">
+                                      <span
+                                        className={`inline-flex items-center justify-center min-w-[22px] px-0.5 py-0.5 rounded border text-[10px] font-extrabold leading-none ${badgeStyle}`}
+                                      >
+                                        {originalCode}
+                                      </span>
+                                      <span className="px-1 py-0.5 rounded bg-indigo-600 text-white font-extrabold text-[9.5px] leading-none">
+                                        +{reliefChip}
+                                      </span>
+                                    </div>
+                                  ) : code && code !== '-' ? (
+                                    <span
+                                      className={`inline-flex items-center justify-center min-w-[26px] min-h-[24px] px-1 rounded-md text-[11px] font-extrabold border leading-none ${badgeStyle}`}
+                                    >
+                                      {code}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center justify-center min-w-[26px] min-h-[24px] text-slate-300 text-[10px]">
+                                      -
+                                    </span>
+                                  )}
+                                </td>
+                              );
+                            })}
+
+                            {/* Remark: Rowspanned for the entire month */}
+                            {memIdx === 0 && (
+                              <td
+                                rowSpan={visibleMembers.length}
+                                className="px-3 py-2 text-left text-[11px] text-slate-700 align-top border-l border-b border-slate-300 bg-amber-50/35"
+                              >
+                                {m.remark ? (
+                                  <div className="space-y-1 text-amber-950 font-medium leading-relaxed">
+                                    {m.remark
+                                      .split('\n')
+                                      .filter(Boolean)
+                                      .map((line: string, lIdx: number) => (
+                                        <div key={lIdx} className="leading-tight">
+                                          {line}
+                                        </div>
+                                      ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-300">-</span>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      });
+                    })()}
                   </tbody>
                 </table>
               </div>
