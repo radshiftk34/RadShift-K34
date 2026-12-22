@@ -137,6 +137,12 @@ begin
     email = excluded.email,
     employee_id = coalesce(public.profiles.employee_id, excluded.employee_id),
     updated_at = now();
+
+  -- 이메일 인증 과정 생략: 신규 가입 계정 즉시 인증 완료 처리
+  update auth.users
+  set email_confirmed_at = coalesce(email_confirmed_at, now())
+  where id = new.id and email_confirmed_at is null;
+
   return new;
 end;
 $$;

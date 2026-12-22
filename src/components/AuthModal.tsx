@@ -6,6 +6,7 @@ import {
   signUpWithDetails,
   updateOwnPassword,
   sendPasswordResetEmail,
+  formatDisplayEmail,
 } from '../services/authService';
 import {
   Lock,
@@ -113,8 +114,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMsg('사번(ID)을 입력해 주세요. (예: 14196374)');
       return;
     }
-    if (!regEmail.trim() || !regEmail.includes('@')) {
-      setErrorMsg('유효한 이메일 주소를 입력해 주세요.');
+    if (regEmail.trim() && !regEmail.includes('@')) {
+      setErrorMsg('이메일을 입력할 경우 유효한 이메일 형식으로 입력해 주세요. (미입력 가능)');
       return;
     }
     if (!regDisplayName.trim()) {
@@ -484,13 +485,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">이메일 *</label>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                    이메일 (선택 · 공란 가능)
+                  </label>
                   <input
                     type="email"
-                    required
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="user@khnp.co.kr"
+                    placeholder="선택 입력 (미입력 시 사번으로 로그인)"
                     className="w-full text-xs font-medium px-3 py-2 border border-slate-300 rounded-xl bg-white"
                   />
                 </div>
@@ -571,7 +573,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-500">이름 / 이메일</span>
                     <span className="font-bold text-slate-900">
-                      {authSession.profile.displayName} ({authSession.profile.email})
+                      {authSession.profile.displayName} ({formatDisplayEmail(authSession.profile.email)})
                     </span>
                   </div>
                   <div className="flex items-center justify-between">

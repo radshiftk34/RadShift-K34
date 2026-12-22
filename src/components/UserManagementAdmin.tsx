@@ -8,6 +8,7 @@ import {
   updateUserProfileAccess,
   deleteUserProfileByAdmin,
   sendPasswordResetEmail,
+  formatDisplayEmail,
 } from '../services/authService';
 import migrationSqlRaw from '../../supabase/migrations/20261210000000_relief_and_dc_strategy.sql?raw';
 import {
@@ -242,8 +243,12 @@ export const UserManagementAdmin: React.FC<UserManagementAdminProps> = ({
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newEmail.trim() || !newPassword || newPassword.length < 6) {
-      showToast('error', '이메일과 6자 이상의 초기 비밀번호를 입력해 주세요.');
+    if (!newEmpId.trim() || !newPassword || newPassword.length < 6) {
+      showToast('error', '사번(ID)과 6자 이상의 초기 비밀번호를 입력해 주세요.');
+      return;
+    }
+    if (newEmail.trim() && !newEmail.includes('@')) {
+      showToast('error', '이메일을 입력할 경우 올바른 형식으로 입력해 주세요. (공란 가능)');
       return;
     }
     setIsSubmitting(true);
@@ -493,7 +498,7 @@ export const UserManagementAdmin: React.FC<UserManagementAdminProps> = ({
                     {u.displayName}
                     {u.slotNo ? ` · Slot ${u.slotNo}` : ''}
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">{u.email}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{formatDisplayEmail(u.email)}</div>
                 </div>
                 <div className="flex items-center space-x-1.5 shrink-0">
                   <button
@@ -590,7 +595,7 @@ export const UserManagementAdmin: React.FC<UserManagementAdminProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">{u.email}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{formatDisplayEmail(u.email)}</div>
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleInfo.badgeClass}`}>
@@ -676,7 +681,7 @@ export const UserManagementAdmin: React.FC<UserManagementAdminProps> = ({
                           <div className="text-[10px] text-slate-400 font-mono">{u.aliasCode}</div>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-800">{u.email}</div>
+                          <div className="font-medium text-slate-800">{formatDisplayEmail(u.email)}</div>
                           {u.phone && <div className="text-[11px] text-slate-400">{u.phone}</div>}
                         </td>
                         <td className="px-3 py-3 text-center font-bold text-slate-700 whitespace-nowrap">
@@ -793,13 +798,12 @@ export const UserManagementAdmin: React.FC<UserManagementAdminProps> = ({
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">이메일 *</label>
+                <label className="font-bold text-slate-700 block mb-1">이메일 (선택 · 공란 가능)</label>
                 <input
                   type="email"
-                  required
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="user@khnp.co.kr"
+                  placeholder="선택 입력 (미입력 시 사번으로 로그인)"
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl"
                 />
               </div>
@@ -905,7 +909,7 @@ export const UserManagementAdmin: React.FC<UserManagementAdminProps> = ({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">사용자 정보 · 권한 수정</h3>
-                <p className="text-[11px] text-slate-500 font-mono">{editingUser.email}</p>
+                <p className="text-[11px] text-slate-500 font-mono">{formatDisplayEmail(editingUser.email)}</p>
               </div>
               <button
                 type="button"

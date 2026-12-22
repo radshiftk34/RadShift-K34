@@ -36,6 +36,26 @@ export const PRIMARY_ADMIN_META = {
   slotNo: 5,
 } as const;
 
+export const INTERNAL_EMAIL_DOMAIN = 'noemail.radshift.com';
+
+/**
+ * Generate a deterministic internal auth email when a user registers without an email address.
+ * Enables 사번(ID) + 비밀번호 login seamlessly on Supabase Auth.
+ */
+export function buildInternalAuthEmail(employeeId: string): string {
+  const clean = employeeId.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  return `emp.${clean || 'user'}@${INTERNAL_EMAIL_DOMAIN}`;
+}
+
+export function isInternalAuthEmail(email?: string | null): boolean {
+  return Boolean(email && email.toLowerCase().endsWith(`@${INTERNAL_EMAIL_DOMAIN}`));
+}
+
+export function formatDisplayEmail(email?: string | null): string {
+  if (!email || isInternalAuthEmail(email)) return '미등록';
+  return email;
+}
+
 function mapProfileRow(row: any): UserProfile {
   return {
     id: row.id,
@@ -82,7 +102,8 @@ export async function resolveLoginEmail(identifier: string): Promise<string | nu
     // ignore RPC fallback errors
   }
 
-  return null;
+  // Fallback for accounts registered with 사번(ID) only (no email entered)
+  return buildInternalAuthEmail(clean);
 }
 
 /**
@@ -233,7 +254,7 @@ export const signInWithEmail = signInWithIdentifier;
  */
 export async function signUpWithDetails(params: {
   employeeId: string;
-  email: string;
+  email?: string;
   password: string;
   displayName: string;
   slotNo?: number | null;
@@ -243,9 +264,13 @@ export async function signUpWithDetails(params: {
     return { success: false, message: '', error: 'Supabase가 설정되지 않았습니다.' };
   }
 
-  const cleanEmail = params.email.trim().toLowerCase();
   const cleanEmpId = params.employeeId.trim();
-  const cleanName = params.displayName.trim() || cleanEmail.split('@')[0];
+  const rawEmail = (params.email || '').trim().toLowerCase();
+  if (!cleanEmpId && !rawEmail) {
+    return { success: false, message: '', error: '사번(ID)을 입력해 주세요.' };
+  }
+  const cleanEmail = rawEmail || buildInternalAuthEmail(cleanEmpId);
+  const cleanName = params.displayName.trim() || cleanEmpId || cleanEmail.split('@')[0];
   const slotNo = params.slotNo && params.slotNo >= 1 && params.slotNo <= 9 ? params.slotNo : null;
   const aliasCode = slotNo ? `HP-0${slotNo}` : 'HP-00';
   const isPrimaryAdmin =
@@ -270,7 +295,7 @@ export async function signUpWithDetails(params: {
       success: false,
       message: '',
       error: error.message.includes('already registered')
-        ? '이미 등록된 이메일 주소입니다. 로그인 탭에서 접속해 주세요.'
+        ? '이미 등록된 사번(또는 이메일)입니다. 로그인 탭에서 접속해 주세요.'
         : error.message,
     };
   }
@@ -297,8 +322,8 @@ export async function signUpWithDetails(params: {
     success: true,
     autoLoggedIn: Boolean(data.session),
     message: isPrimaryAdmin
-      ? '지정 관리자(L3_ADMIN) 계정이 등록되었습니다. 이메일 인증 설정에 따라 바로 로그인하거나 메일 인증 후 접속하세요.'
-      : '사용자 등록이 완료되었습니다. [보안 원칙] L3 관리자 승인 후 휴가·대근 원장 접근이 활성화됩니다.',
+      ? '지정 관리자(L3_ADMIN) 계정이 등록되었습니다. 사번(ID)과 비밀번호로 바로 로그인하세요.'
+      : '사용자 등록이 완료되었습니다. 사번(ID)과 비밀번호로 바로 로그인할 수 있으며, L3 관리자 승인 후 휴가·대근 원장 접근이 활성화됩니다.',
   };
 }
 
@@ -325,8 +350,12 @@ export async function sendPasswordResetEmail(
 ): Promise<{ success: boolean; message: string; error?: string }> {
   if (!isSupabaseConfigured) return { success: false, message: '', error: 'Supabase 미연결' };
   const email = await resolveLoginEmail(emailOrId);
-  if (!email) {
-    return { success: false, message: '', error: '등록된 이메일 또는 사번을 확인할 수 없습니다.' };
+  if (!email || isInternalAuthEmail(email)) {
+    return {
+      success: false,
+      message: '',
+      error: '이메일이 등록되지 않은 계정입니다. L3 관리자에게 비밀번호 재설정을 요청해 주세요.',
+    };
   }
   const { error } = await supabase.auth.resetPasswordForEmail(email);
   if (error) return { success: false, message: '', error: error.message };
@@ -373,7 +402,7 @@ export async function fetchAllProfilesForAdmin(): Promise<{
  */
 export async function createUserByAdmin(params: {
   employeeId: string;
-  email: string;
+  email?: string;
   password: string;
   displayName: string;
   role: UserRole;
@@ -383,9 +412,13 @@ export async function createUserByAdmin(params: {
 }): Promise<{ success: boolean; message: string; error?: string }> {
   if (!isSupabaseConfigured) return { success: false, message: '', error: 'Supabase 미연결' };
 
-  const cleanEmail = params.email.trim().toLowerCase();
   const cleanEmpId = params.employeeId.trim();
-  const cleanName = params.displayName.trim() || cleanEmail.split('@')[0];
+  const rawEmail = (params.email || '').trim().toLowerCase();
+  if (!cleanEmpId && !rawEmail) {
+    return { success: false, message: '', error: '사번(ID)을 입력해 주세요.' };
+  }
+  const cleanEmail = rawEmail || buildInternalAuthEmail(cleanEmpId);
+  const cleanName = params.displayName.trim() || cleanEmpId || cleanEmail.split('@')[0];
   const slotNo = params.slotNo && params.slotNo >= 1 && params.slotNo <= 9 ? params.slotNo : null;
   const aliasCode = slotNo ? `HP-0${slotNo}` : 'HP-00';
 
