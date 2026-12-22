@@ -30,6 +30,8 @@ import {
   checkDbConnection,
   fetchRemoteOverrides,
   saveRemoteOverride,
+  deleteRemoteOverrides,
+  deleteAllRemoteOverrides,
   fetchRemoteSlots,
 } from './services/dbSyncService';
 import {
@@ -38,6 +40,7 @@ import {
   fetchRemoteWorkRecords,
   mergeWorkRecords,
   resolvePairedOverrideRestore,
+  deleteRemoteWorkRecords,
 } from './services/workRecordsService';
 import {
   SlotMemberData,
@@ -217,16 +220,40 @@ export default function App() {
 
   // Handlers
   const handleApplyOverride = (key: string, newCode: ShiftCode, note?: string) => {
+    const [dateStr, slotNoStr] = key.split('_');
+    const slotNo = slotNoStr ? parseInt(slotNoStr, 10) : NaN;
+    const day = dateStr ? fullSchedule.find((d) => d.dateStr === dateStr) : undefined;
+    const origShift = !Number.isNaN(slotNo) ? day?.shifts.find((s) => s.slotNo === slotNo) : undefined;
+
+    // Restoring back to original scheduled shift: remove override instead of storing a no-op override
+    if (origShift && newCode === origShift.shiftCode) {
+      setOverrides((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      deleteRemoteOverrides([key]);
+      return;
+    }
+
     setOverrides((prev) => ({ ...prev, [key]: newCode }));
     // Asynchronously persist to remote Supabase if connected
-    const [dateStr, slotNoStr] = key.split('_');
-    if (dateStr && slotNoStr) {
-      saveRemoteOverride(dateStr, parseInt(slotNoStr, 10), '', '', newCode, note);
+    if (dateStr && !Number.isNaN(slotNo)) {
+      saveRemoteOverride(
+        dateStr,
+        slotNo,
+        origShift?.memberName || '',
+        origShift?.shiftCode || '',
+        newCode,
+        note
+      );
     }
   };
 
   const handleResetOverrides = () => {
     setOverrides({});
+    deleteAllRemoteOverrides();
   };
 
   const handleApplyRelief = (
@@ -262,6 +289,24 @@ export default function App() {
       [requesterKey]: '연차' as ShiftCode,
       [reliefKey]: origCode,
     }));
+
+    // Persist both overrides to remote Supabase shift_overrides so they survive refresh
+    saveRemoteOverride(
+      targetDate,
+      requesterSlot,
+      reqShift?.memberName || '',
+      reqShift?.shiftCode || targetShiftCore,
+      '연차' as ShiftCode,
+      `${meta?.leaveType || '연차휴가'} (대근: S${reliefSlot})`
+    );
+    saveRemoteOverride(
+      targetDate,
+      reliefSlot,
+      relShift?.memberName || '',
+      relShift?.shiftCode || 'X',
+      origCode,
+      `대근 투입 [${targetShiftCore}] (결원: S${requesterSlot})`
+    );
 
     // Record both LEAVE & RELIEF entries in unified workRecords ledger with shared pair_id
     const pairTimestamp = Date.now();
@@ -315,7 +360,7 @@ export default function App() {
   };
 
   const handleCancelOverride = useCallback(
-    (overrideKey: string) => {
+    (overrideKey: string, preferredRecordId?: string) => {
       const [dateStr] = overrideKey.split('_');
       const day = fullSchedule.find((d) => d.dateStr === dateStr);
       const slotNameByDate: Record<number, string> = {};
@@ -328,15 +373,44 @@ export default function App() {
         overrideKey,
         overrides,
         workRecords,
-        slotNameByDate
+        slotNameByDate,
+        preferredRecordId
       );
       setOverrides(result.nextOverrides);
+      if (result.targetOverrideKeys.length > 0) {
+        deleteRemoteOverrides(result.targetOverrideKeys);
+      }
       if (result.removedRecordIds.length > 0) {
         setWorkRecords(result.nextWorkRecords);
         saveLocalWorkRecords(result.nextWorkRecords);
+        deleteRemoteWorkRecords(result.removedRecords);
       }
     },
     [fullSchedule, overrides, workRecords]
+  );
+
+  const handleClearMonthRecords = useCallback(
+    (yearMonth: string) => {
+      const prefix = `${yearMonth}-`;
+      const keysToRemove = Object.keys(overrides).filter((k) => k.startsWith(prefix));
+      if (keysToRemove.length > 0) {
+        setOverrides((prev) => {
+          const next = { ...prev };
+          for (const k of keysToRemove) delete next[k];
+          return next;
+        });
+        deleteRemoteOverrides(keysToRemove);
+      }
+
+      const removedRecords = workRecords.filter((r) => r.date.startsWith(prefix));
+      if (removedRecords.length > 0) {
+        const nextRecords = workRecords.filter((r) => !r.date.startsWith(prefix));
+        setWorkRecords(nextRecords);
+        saveLocalWorkRecords(nextRecords);
+        deleteRemoteWorkRecords(removedRecords);
+      }
+    },
+    [overrides, workRecords]
   );
 
   const handleExportExcel = () => {
@@ -426,6 +500,7 @@ export default function App() {
             onApplyRelief={handleApplyRelief}
             overrides={overrides}
             onCancelOverride={handleCancelOverride}
+            onClearMonthRecords={handleClearMonthRecords}
             workRecords={workRecords}
             onWorkRecordsChange={handleWorkRecordsChange}
           />

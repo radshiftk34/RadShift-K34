@@ -180,6 +180,40 @@ export async function saveRemoteOverride(
 }
 
 /**
+ * Delete one or more manual shift overrides from Supabase DB
+ */
+export async function deleteRemoteOverrides(cellKeys: string[]): Promise<boolean> {
+  if (!isSupabaseConfigured || cellKeys.length === 0) return false;
+
+  try {
+    const { error } = await supabase
+      .from('shift_overrides')
+      .delete()
+      .in('cell_key', cellKeys);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Delete all manual shift overrides from Supabase DB
+ */
+export async function deleteAllRemoteOverrides(): Promise<boolean> {
+  if (!isSupabaseConfigured) return false;
+
+  try {
+    const { error } = await supabase
+      .from('shift_overrides')
+      .delete()
+      .neq('cell_key', '');
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Fetch 1~9 Slots & Member Configurations from DB
  */
 export async function fetchRemoteSlots(): Promise<SlotMemberData[] | null> {

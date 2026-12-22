@@ -156,4 +156,33 @@ describe('resolvePairedOverrideRestore', () => {
     expect(res.nextOverrides).toEqual({});
     expect(res.removedOverrideKeys.sort()).toEqual(['2026-12-22_2', '2026-12-22_3']);
   });
+
+  it('restores paired workRecords and returns both targetOverrideKeys for remote DB cleanup even when local overrides are empty after refresh', () => {
+    const workRecords: WorkRecord[] = [
+      makeRecord({
+        id: 'leave-2027',
+        date: '2027-01-05',
+        slot_no: 5,
+        worker_name: '박상현',
+        record_type: 'LEAVE',
+        sub_type: '연차휴가',
+        matched_counterpart: '송명관',
+      }),
+      makeRecord({
+        id: 'relief-2027',
+        date: '2027-01-05',
+        slot_no: 9,
+        worker_name: '송명관',
+        record_type: 'RELIEF',
+        sub_type: '대근/특근',
+        relief_shift: 'N',
+        matched_counterpart: '박상현',
+      }),
+    ];
+
+    const res = resolvePairedOverrideRestore('2027-01-05_5', {}, workRecords, undefined, 'leave-2027');
+    expect(res.nextWorkRecords).toEqual([]);
+    expect(res.removedRecordIds.sort()).toEqual(['leave-2027', 'relief-2027']);
+    expect(res.targetOverrideKeys.sort()).toEqual(['2027-01-05_5', '2027-01-05_9']);
+  });
 });

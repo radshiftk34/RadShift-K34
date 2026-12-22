@@ -77,7 +77,10 @@ export interface PairedRestoreResult {
   nextOverrides: Record<string, ShiftCode>;
   nextWorkRecords: WorkRecord[];
   removedOverrideKeys: string[];
+  /** All override cell_keys (including counterpart) that should also be deleted from remote DB */
+  targetOverrideKeys: string[];
   removedRecordIds: string[];
+  removedRecords: WorkRecord[];
 }
 
 function matchesCounterpart(
@@ -105,7 +108,8 @@ export function resolvePairedOverrideRestore(
   overrideKey: string,
   overrides: Record<string, ShiftCode>,
   workRecords: WorkRecord[],
-  slotNameByDate?: Record<number, string>
+  slotNameByDate?: Record<number, string>,
+  preferredRecordId?: string
 ): PairedRestoreResult {
   const [dateStr, slotNoStr] = overrideKey.split('_');
   const slotNo = Number(slotNoStr);
@@ -121,7 +125,9 @@ export function resolvePairedOverrideRestore(
       nextOverrides,
       nextWorkRecords: workRecords,
       removedOverrideKeys,
+      targetOverrideKeys: [overrideKey],
       removedRecordIds: [],
+      removedRecords: [],
     };
   }
 
@@ -130,24 +136,29 @@ export function resolvePairedOverrideRestore(
     (r) => r.date === dateStr && r.status !== 'CANCELLED'
   );
 
-  // 1. Identify primary WorkRecord for the clicked override
+  // 1. Identify primary WorkRecord for the clicked override / record
   let primaryRecord: WorkRecord | undefined;
-  if (targetCode === '연차') {
-    primaryRecord =
-      dayRecords.find((r) => r.slot_no === slotNo && r.record_type === 'LEAVE') ||
-      dayRecords.find((r) => r.slot_no === slotNo);
-  } else if (targetCode && targetCode !== 'X') {
-    primaryRecord =
-      dayRecords.find(
-        (r) =>
-          r.slot_no === slotNo &&
-          r.record_type === 'RELIEF' &&
-          r.relief_shift === targetCode
-      ) ||
-      dayRecords.find((r) => r.slot_no === slotNo && r.record_type === 'RELIEF') ||
-      dayRecords.find((r) => r.slot_no === slotNo);
-  } else {
-    primaryRecord = dayRecords.find((r) => r.slot_no === slotNo);
+  if (preferredRecordId) {
+    primaryRecord = dayRecords.find((r) => r.id === preferredRecordId);
+  }
+  if (!primaryRecord) {
+    if (targetCode === '연차') {
+      primaryRecord =
+        dayRecords.find((r) => r.slot_no === slotNo && r.record_type === 'LEAVE') ||
+        dayRecords.find((r) => r.slot_no === slotNo);
+    } else if (targetCode && targetCode !== 'X') {
+      primaryRecord =
+        dayRecords.find(
+          (r) =>
+            r.slot_no === slotNo &&
+            r.record_type === 'RELIEF' &&
+            r.relief_shift === targetCode
+        ) ||
+        dayRecords.find((r) => r.slot_no === slotNo && r.record_type === 'RELIEF') ||
+        dayRecords.find((r) => r.slot_no === slotNo);
+    } else {
+      primaryRecord = dayRecords.find((r) => r.slot_no === slotNo);
+    }
   }
 
   // 2. Identify paired counterpart WorkRecord (LEAVE <-> RELIEF)
@@ -226,6 +237,11 @@ export function resolvePairedOverrideRestore(
     }
   }
 
+  const removedRecords =
+    recordIdsToRemove.size > 0
+      ? workRecords.filter((r) => recordIdsToRemove.has(r.id))
+      : [];
+
   const nextWorkRecords =
     recordIdsToRemove.size > 0
       ? workRecords.filter((r) => !recordIdsToRemove.has(r.id))
@@ -235,8 +251,37 @@ export function resolvePairedOverrideRestore(
     nextOverrides,
     nextWorkRecords,
     removedOverrideKeys,
+    targetOverrideKeys: Array.from(overrideKeysToRemove),
     removedRecordIds: Array.from(recordIdsToRemove),
+    removedRecords,
   };
+}
+
+/**
+ * Delete specific work records from Supabase work_records_history (when authenticated)
+ */
+export async function deleteRemoteWorkRecords(records: WorkRecord[]): Promise<boolean> {
+  if (!isSupabaseConfigured || records.length === 0) return false;
+
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return false;
+
+    for (const r of records) {
+      await supabase
+        .from('work_records_history')
+        .delete()
+        .eq('record_date', r.date)
+        .eq('slot_no', r.slot_no)
+        .eq('record_type', r.record_type)
+        .eq('relief_shift_key', r.relief_shift || '');
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
