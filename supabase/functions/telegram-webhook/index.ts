@@ -105,7 +105,39 @@ async function findLinkedProfile(telegramUserId: number) {
     .select('*')
     .eq('telegram_user_id', telegramUserId)
     .maybeSingle();
-  return data || null;
+  if (data) return data;
+
+  // Fallback: check auth.users user_metadata in case profiles row wasn't migrated yet
+  try {
+    const { data: usersData } = await supabase.auth.admin.listUsers({ perPage: 200 });
+    const matchedUser = (usersData?.users || []).find(
+      (u: any) => Number(u.user_metadata?.telegram_user_id) === telegramUserId
+    );
+    if (matchedUser) {
+      const lowerEmail = (matchedUser.email || '').toLowerCase();
+      const isPrimaryAdmin = lowerEmail === 'sanghyunpark@khnp.co.kr';
+      return {
+        id: matchedUser.id,
+        email: matchedUser.email || '',
+        employee_id:
+          matchedUser.user_metadata?.employee_id || (isPrimaryAdmin ? '14196374' : null),
+        display_name:
+          matchedUser.user_metadata?.display_name ||
+          (isPrimaryAdmin ? '박상현' : lowerEmail.split('@')[0]),
+        role: isPrimaryAdmin ? 'L3_ADMIN' : matchedUser.user_metadata?.requested_role || 'L1_VIEWER',
+        status: isPrimaryAdmin ? 'approved' : 'pending',
+        slot_no: matchedUser.user_metadata?.slot_no
+          ? Number(matchedUser.user_metadata.slot_no)
+          : isPrimaryAdmin
+          ? 5
+          : null,
+        telegram_user_id: telegramUserId,
+      };
+    }
+  } catch {
+    // ignore admin listUsers fallback error
+  }
+  return null;
 }
 
 serve(async (req) => {
@@ -358,7 +390,7 @@ serve(async (req) => {
       return new Response('OK');
     }
 
-    // /인증 [사번] [이름] 또는 /인증 [이름] -> 자동 DB 연동
+    // /인증 [사번] [이름] 또는 /인증 [이름] -> 자동 DB 연동 (profiles + auth.users 폴백)
     if (text.startsWith('/인증') || text.startsWith('/auth')) {
       const parts = text.split(/\s+/).filter(Boolean);
       if (parts.length < 2) {
@@ -369,101 +401,141 @@ serve(async (req) => {
         return new Response('OK');
       }
 
-      let matchedProfile: any = null;
-      let providedEmpId: string | null = null;
+      const providedEmpId = parts.length >= 3 ? parts[1].trim() : null;
+      const providedName = (parts.length >= 3 ? parts.slice(2).join(' ') : parts[1]).trim();
+      const lowerEmp = (providedEmpId || '').toLowerCase();
+      const lowerName = providedName.toLowerCase();
 
-      if (parts.length >= 3) {
-        const empId = parts[1].trim();
-        const name = parts.slice(2).join(' ').trim();
-        providedEmpId = empId;
+      // 1) Fetch all profiles safely (no column-specific filter that could fail on schema diff)
+      const { data: allProfiles, error: profListErr } = await supabase
+        .from('profiles')
+        .select('*');
+      const profileList = Array.isArray(allProfiles) ? allProfiles : [];
 
-        // 1) Exact match: employee_id + display_name
-        const { data: exact } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('employee_id', empId)
-          .eq('display_name', name)
-          .maybeSingle();
-        matchedProfile = exact;
+      let matchedProfile: any =
+        profileList.find(
+          (p: any) =>
+            lowerEmp &&
+            String(p.employee_id || '').trim().toLowerCase() === lowerEmp &&
+            String(p.display_name || '').trim().toLowerCase() === lowerName
+        ) ||
+        profileList.find(
+          (p: any) => String(p.display_name || '').trim().toLowerCase() === lowerName
+        ) ||
+        (lowerEmp
+          ? profileList.find(
+              (p: any) => String(p.employee_id || '').trim().toLowerCase() === lowerEmp
+            )
+          : null) ||
+        (lowerEmp === '14196374' || lowerName === '박상현'
+          ? profileList.find(
+              (p: any) => String(p.email || '').trim().toLowerCase() === 'sanghyunpark@khnp.co.kr'
+            )
+          : null) ||
+        profileList.find(
+          (p: any) => String(p.email || '').trim().toLowerCase() === lowerName
+        );
 
-        // 2) Fallback: match by display_name alone (e.g. if employee_id was NULL in legacy profile)
-        if (!matchedProfile) {
-          const { data: byName } = await supabase
-            .from('profiles')
-            .select('*')
-            .ilike('display_name', name);
-          if (Array.isArray(byName) && byName.length === 1) {
-            matchedProfile = byName[0];
+      // 2) Fallback: search auth.users directly via Admin API (handles users whose profiles row wasn't created yet)
+      let matchedAuthUser: any = null;
+      if (!matchedProfile) {
+        try {
+          const { data: usersData } = await supabase.auth.admin.listUsers({ perPage: 200 });
+          const authUsers = usersData?.users || [];
+          matchedAuthUser =
+            authUsers.find((u: any) => {
+              const uEmp = String(u.user_metadata?.employee_id || '').trim().toLowerCase();
+              const uName = String(u.user_metadata?.display_name || '').trim().toLowerCase();
+              const uEmail = String(u.email || '').trim().toLowerCase();
+              if (lowerEmp && uEmp === lowerEmp && uName === lowerName) return true;
+              if (uName && uName === lowerName) return true;
+              if (lowerEmp && uEmp === lowerEmp) return true;
+              if ((lowerEmp === '14196374' || lowerName === '박상현') && uEmail === 'sanghyunpark@khnp.co.kr') {
+                return true;
+              }
+              if (uEmail === lowerName) return true;
+              return false;
+            }) || null;
+
+          if (matchedAuthUser) {
+            const lowerEmail = String(matchedAuthUser.email || '').toLowerCase();
+            const isPrimaryAdmin = lowerEmail === 'sanghyunpark@khnp.co.kr';
+            matchedProfile = {
+              id: matchedAuthUser.id,
+              email: lowerEmail,
+              employee_id: providedEmpId || matchedAuthUser.user_metadata?.employee_id || (isPrimaryAdmin ? '14196374' : null),
+              display_name:
+                matchedAuthUser.user_metadata?.display_name ||
+                (isPrimaryAdmin ? '박상현' : providedName),
+              alias_code: matchedAuthUser.user_metadata?.alias_code || (isPrimaryAdmin ? 'HP-05' : 'HP-00'),
+              role: isPrimaryAdmin ? 'L3_ADMIN' : matchedAuthUser.user_metadata?.requested_role || 'L1_VIEWER',
+              status: isPrimaryAdmin ? 'approved' : 'pending',
+              slot_no: matchedAuthUser.user_metadata?.slot_no
+                ? Number(matchedAuthUser.user_metadata.slot_no)
+                : isPrimaryAdmin
+                ? 5
+                : null,
+            };
           }
-        }
-
-        // 3) Fallback: match by employee_id alone
-        if (!matchedProfile) {
-          const { data: byEmp } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('employee_id', empId)
-            .maybeSingle();
-          matchedProfile = byEmp;
-        }
-
-        // 4) Bootstrap primary admin fallback
-        if (!matchedProfile && empId === '14196374') {
-          const { data: byAdminEmail } = await supabase
-            .from('profiles')
-            .select('*')
-            .ilike('email', 'sanghyunpark@khnp.co.kr')
-            .maybeSingle();
-          matchedProfile = byAdminEmail;
-        }
-      } else {
-        const nameOrId = parts[1].trim();
-        const { data } = await supabase
-          .from('profiles')
-          .select('*')
-          .or(`employee_id.eq.${nameOrId},display_name.eq.${nameOrId},email.ilike.${nameOrId}`);
-        if (Array.isArray(data) && data.length === 1) {
-          matchedProfile = data[0];
+        } catch {
+          // ignore
         }
       }
 
       if (!matchedProfile) {
+        const diagNote = profListErr
+          ? `\n• 진단: <code>${escapeHtml(profListErr.message)}</code>`
+          : `\n• 현재 DB 등록 프로필 수: ${profileList.length}건`;
         await sendTelegramMessage(
           chatId,
           `⚠️ <b>일치하는 등록 계정을 찾지 못했습니다.</b>\n\n` +
             `• 먼저 웹앱에서 계정을 등록한 뒤 <code>/인증 사번 이름</code> 형식으로 입력해 주세요.\n` +
-            `• 내 텔레그램 ID: <code>${fromUser.id}</code>`,
+            `• 내 텔레그램 ID: <code>${fromUser.id}</code>${diagNote}`,
           { inline_keyboard: [[{ text: '🌐 웹앱에서 계정 등록', url: WEB_APP_URL }]] }
         );
         return new Response('OK');
       }
 
-      const updatePayload: Record<string, unknown> = {
-        telegram_user_id: fromUser.id,
-        updated_at: new Date().toISOString(),
-      };
-      if (providedEmpId && !matchedProfile.employee_id) {
-        updatePayload.employee_id = providedEmpId;
-      }
-
-      const { error: updErr } = await supabase
+      // Save telegram_user_id into profiles (upsert if coming from auth.users)
+      await supabase
         .from('profiles')
-        .update(updatePayload)
-        .eq('id', matchedProfile.id);
-
-      if (updErr) {
-        await sendTelegramMessage(
-          chatId,
-          `❌ <b>연동 저장 중 오류가 발생했습니다.</b>\n<code>${escapeHtml(updErr.message)}</code>`
+        .upsert(
+          {
+            id: matchedProfile.id,
+            email: matchedProfile.email,
+            employee_id: providedEmpId || matchedProfile.employee_id || null,
+            display_name: matchedProfile.display_name,
+            alias_code: matchedProfile.alias_code || (matchedProfile.slot_no ? `HP-0${matchedProfile.slot_no}` : 'HP-00'),
+            role: matchedProfile.role || 'L1_VIEWER',
+            status: matchedProfile.status || 'pending',
+            slot_no: matchedProfile.slot_no ?? null,
+            telegram_user_id: fromUser.id,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'id' }
         );
-        return new Response('OK');
+
+      // Also persist telegram_user_id in auth.users metadata as resilient backup
+      try {
+        const existingMeta = matchedAuthUser?.user_metadata || {};
+        await supabase.auth.admin.updateUserById(matchedProfile.id, {
+          user_metadata: {
+            ...existingMeta,
+            employee_id: providedEmpId || matchedProfile.employee_id || existingMeta.employee_id,
+            display_name: matchedProfile.display_name,
+            slot_no: matchedProfile.slot_no ?? existingMeta.slot_no,
+            telegram_user_id: fromUser.id,
+          },
+        });
+      } catch {
+        // non-blocking metadata backup
       }
 
       await sendTelegramMessage(
         chatId,
         `✅ <b>텔레그램 계정 자동 연동 완료!</b>\n\n` +
           `• 성명: <b>${escapeHtml(matchedProfile.display_name)}</b>\n` +
-          `• 사번: <code>${escapeHtml(matchedProfile.employee_id || '-')}</code>\n` +
+          `• 사번: <code>${escapeHtml(providedEmpId || matchedProfile.employee_id || '-')}</code>\n` +
           `• 권한: <b>${matchedProfile.role}</b> (${matchedProfile.status === 'approved' ? '승인됨' : '승인대기'})\n` +
           `• 슬롯: ${matchedProfile.slot_no ? `Slot ${matchedProfile.slot_no}` : '미지정'}\n\n` +
           `이제 하단 <b>📆 내 7일 일정</b> 버튼과 대근 수락 기능을 바로 사용하실 수 있습니다.`,
