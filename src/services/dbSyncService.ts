@@ -125,24 +125,41 @@ export async function checkDbConnection(): Promise<DbStatus> {
   }
 }
 
+export interface RemoteOverrideRow {
+  cell_key: string;
+  target_date: string;
+  slot_no: number;
+  member_name: string;
+  orig_code: string;
+  new_code: ShiftCode;
+  note?: string | null;
+}
+
+/**
+ * Fetch full 2-Layer manual shift override rows (including note metadata) from DB
+ */
+export async function fetchRemoteOverrideRows(): Promise<RemoteOverrideRow[]> {
+  if (!isSupabaseConfigured) return [];
+
+  try {
+    const { data, error } = await supabase.from('shift_overrides').select('*');
+    if (error || !data) return [];
+    return data as RemoteOverrideRow[];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Fetch 2-Layer manual shift overrides from DB
  */
 export async function fetchRemoteOverrides(): Promise<Record<string, ShiftCode>> {
-  if (!isSupabaseConfigured) return {};
-
-  try {
-    const { data, error } = await supabase.from('shift_overrides').select('*');
-    if (error || !data) return {};
-
-    const map: Record<string, ShiftCode> = {};
-    for (const row of data) {
-      map[row.cell_key] = row.new_code as ShiftCode;
-    }
-    return map;
-  } catch {
-    return {};
+  const rows = await fetchRemoteOverrideRows();
+  const map: Record<string, ShiftCode> = {};
+  for (const row of rows) {
+    map[row.cell_key] = row.new_code as ShiftCode;
   }
+  return map;
 }
 
 /**

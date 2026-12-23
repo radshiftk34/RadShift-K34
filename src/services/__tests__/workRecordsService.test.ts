@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { resolvePairedOverrideRestore } from '../workRecordsService';
+import {
+  resolvePairedOverrideRestore,
+  synthesizeWorkRecordsFromRemoteOverrides,
+} from '../workRecordsService';
 import { ShiftCode } from '../../engine/types';
 import { WorkRecord } from '../../engine/reliefEngine';
 
@@ -184,5 +187,41 @@ describe('resolvePairedOverrideRestore', () => {
     expect(res.nextWorkRecords).toEqual([]);
     expect(res.removedRecordIds.sort()).toEqual(['leave-2027', 'relief-2027']);
     expect(res.targetOverrideKeys.sort()).toEqual(['2027-01-05_5', '2027-01-05_9']);
+  });
+});
+
+describe('synthesizeWorkRecordsFromRemoteOverrides', () => {
+  it('reconstructs paired LEAVE (출장) and RELIEF (N) WorkRecords from Supabase shift_overrides note metadata', () => {
+    const rows = [
+      {
+        cell_key: '2027-01-05_5',
+        target_date: '2027-01-05',
+        slot_no: 5,
+        member_name: '박상현',
+        orig_code: 'N',
+        new_code: '연차' as ShiftCode,
+        note: '출장 (대근: S9)',
+      },
+      {
+        cell_key: '2027-01-05_9',
+        target_date: '2027-01-05',
+        slot_no: 9,
+        member_name: '송명관',
+        orig_code: 'X',
+        new_code: 'N' as ShiftCode,
+        note: '대근 투입 [N] (결원: S5)',
+      },
+    ];
+
+    const hydrated = synthesizeWorkRecordsFromRemoteOverrides(rows, []);
+    expect(hydrated).toHaveLength(2);
+    const leave = hydrated.find((r) => r.record_type === 'LEAVE')!;
+    const relief = hydrated.find((r) => r.record_type === 'RELIEF')!;
+    expect(leave.sub_type).toBe('출장');
+    expect(leave.matched_counterpart).toBe('송명관');
+    expect(relief.relief_shift).toBe('N');
+    expect(relief.matched_counterpart).toBe('박상현');
+    expect(leave.pair_id).toBeTruthy();
+    expect(leave.pair_id).toBe(relief.pair_id);
   });
 });

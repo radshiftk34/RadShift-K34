@@ -1,7 +1,7 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { CoreShift, WorkRecord } from '../engine/reliefEngine';
 import { ShiftCode } from '../engine/types';
-import { recordRemoteAuditLog } from './dbSyncService';
+import { recordRemoteAuditLog, RemoteOverrideRow } from './dbSyncService';
 import { getAliasCode, sanitizeWorkRecordsForStorage } from '../utils/privacy';
 
 const STORAGE_KEY = 'radshift_work_records_history_v1';
@@ -255,6 +255,154 @@ export function resolvePairedOverrideRestore(
     removedRecordIds: Array.from(recordIdsToRemove),
     removedRecords,
   };
+}
+
+/**
+ * Upsert one or more newly created work records directly into Supabase work_records_history
+ * so leave reasons (e.g. 출장/교육/연차) and leave-relief pairs survive logout/login and cross-device sync.
+ */
+export async function upsertWorkRecordsRemote(records: WorkRecord[]): Promise<boolean> {
+  if (!isSupabaseConfigured || records.length === 0) return false;
+
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return false;
+
+    const rows = records.map((r) => ({
+      external_id: r.id,
+      record_date: r.date,
+      slot_no: r.slot_no,
+      worker_name: r.worker_name,
+      record_type: r.record_type,
+      sub_type: r.sub_type,
+      relief_shift: r.relief_shift || null,
+      relief_shift_key: r.relief_shift || '',
+      time_range: r.time_range || null,
+      own_scheduled_shift: r.own_scheduled_shift || 'X',
+      unit_no: r.unit_no,
+      cycle_phase: r.cycle_phase ?? null,
+      matched_counterpart: r.matched_counterpart || null,
+      same_unit_match: r.same_unit_match ?? null,
+      comp_type: r.comp_type || 'OT_PAY',
+      status: r.status || 'APPROVED',
+      created_by: session.user.id,
+    }));
+
+    const { error } = await supabase
+      .from('work_records_history')
+      .upsert(rows, { onConflict: 'record_date,slot_no,record_type,relief_shift_key' });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reconstruct missing WorkRecord pairs from Supabase shift_overrides note metadata
+ * (e.g. "출장 (대근: S9)" + "대근 투입 [N] (결원: S5)") so existing overrides saved before
+ * remote work_records_history sync still preserve exact leave reasons and paired cards.
+ */
+export function synthesizeWorkRecordsFromRemoteOverrides(
+  overrideRows: RemoteOverrideRow[],
+  existingRecords: WorkRecord[]
+): WorkRecord[] {
+  if (!overrideRows || overrideRows.length === 0) return [];
+
+  const existingKeys = new Set(existingRecords.map((r) => getRecordDedupKey(r)));
+  const rowsByDate: Record<string, RemoteOverrideRow[]> = {};
+  for (const row of overrideRows) {
+    if (!row.target_date) continue;
+    if (!rowsByDate[row.target_date]) rowsByDate[row.target_date] = [];
+    rowsByDate[row.target_date].push(row);
+  }
+
+  const synthesized: WorkRecord[] = [];
+
+  for (const [dateStr, rows] of Object.entries(rowsByDate)) {
+    const dow = ['일', '월', '화', '수', '목', '금', '토'][new Date(dateStr + 'T00:00:00Z').getUTCDay()] || '';
+
+    for (const row of rows) {
+      const note = (row.note || '').trim();
+      if (row.new_code === '연차') {
+        // Parse e.g. "출장 (대근: S9)" or "연차휴가 (대근: S5)" or "출장 (대근 미배정)"
+        const leaveMatch = note.match(/^(.+?)\s*\(대근:\s*S(\d+)\)$/);
+        const unmatchedLeaveMatch = note.match(/^(.+?)\s*\(대근\s*미배정\)$/);
+        const subType = (leaveMatch?.[1] || unmatchedLeaveMatch?.[1] || '연차휴가').trim();
+        const reliefSlotNo = leaveMatch ? Number(leaveMatch[2]) : null;
+        const reliefRow = reliefSlotNo
+          ? rows.find((r) => r.slot_no === reliefSlotNo && r.new_code !== '연차')
+          : undefined;
+        const pairId = reliefSlotNo
+          ? `ovr-pair-${dateStr}-S${row.slot_no}-S${reliefSlotNo}`
+          : null;
+
+        const rec: WorkRecord = {
+          id: `ovr-leave-${dateStr}-S${row.slot_no}`,
+          date: dateStr,
+          weekday: dow,
+          worker_name: row.member_name || `Slot ${row.slot_no}`,
+          slot_no: row.slot_no,
+          record_type: 'LEAVE',
+          sub_type: subType,
+          time_range: null,
+          relief_shift: null,
+          own_scheduled_shift: row.orig_code || 'D',
+          unit_no: row.slot_no <= 4 ? 3 : 4,
+          cycle_phase: null,
+          matched_counterpart: reliefRow?.member_name || (reliefSlotNo ? `Slot ${reliefSlotNo}` : null),
+          same_unit_match: reliefSlotNo ? (row.slot_no <= 4) === (reliefSlotNo <= 4) : null,
+          comp_type: 'OT_PAY',
+          status: 'APPROVED',
+          pair_id: pairId,
+        };
+        if (!existingKeys.has(getRecordDedupKey(rec))) {
+          synthesized.push(rec);
+          existingKeys.add(getRecordDedupKey(rec));
+        }
+      } else if (note.startsWith('대근')) {
+        // Parse e.g. "대근 투입 [N] (결원: S5)" or "대근 단독 투입 [N]"
+        const shiftMatch = note.match(/\[([DAN])\]/);
+        const reqMatch = note.match(/결원:\s*S(\d+)/);
+        const reliefShift = (shiftMatch?.[1] ||
+          (row.new_code === 'A' || row.new_code === 'N' ? row.new_code : 'D')) as CoreShift;
+        const reqSlotNo = reqMatch ? Number(reqMatch[1]) : null;
+        const reqRow = reqSlotNo
+          ? rows.find((r) => r.slot_no === reqSlotNo && r.new_code === '연차')
+          : undefined;
+        const pairId = reqSlotNo ? `ovr-pair-${dateStr}-S${reqSlotNo}-S${row.slot_no}` : null;
+        const timeRange =
+          reliefShift === 'N' ? '00:00~08:00' : reliefShift === 'A' ? '16:00~24:00' : '08:00~16:00';
+
+        const rec: WorkRecord = {
+          id: `ovr-relief-${dateStr}-S${row.slot_no}-${reliefShift}`,
+          date: dateStr,
+          weekday: dow,
+          worker_name: row.member_name || `Slot ${row.slot_no}`,
+          slot_no: row.slot_no,
+          record_type: 'RELIEF',
+          sub_type: '대근/특근',
+          time_range: timeRange,
+          relief_shift: reliefShift,
+          own_scheduled_shift: row.orig_code || 'X',
+          unit_no: reqSlotNo ? (reqSlotNo <= 4 ? 3 : 4) : row.slot_no <= 4 ? 3 : 4,
+          cycle_phase: null,
+          matched_counterpart: reqRow?.member_name || (reqSlotNo ? `Slot ${reqSlotNo}` : null),
+          same_unit_match: reqSlotNo ? (row.slot_no <= 4) === (reqSlotNo <= 4) : null,
+          comp_type: 'OT_PAY',
+          status: 'APPROVED',
+          pair_id: pairId,
+        };
+        if (!existingKeys.has(getRecordDedupKey(rec))) {
+          synthesized.push(rec);
+          existingKeys.add(getRecordDedupKey(rec));
+        }
+      }
+    }
+  }
+
+  return synthesized;
 }
 
 /**

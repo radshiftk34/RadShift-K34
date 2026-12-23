@@ -29,7 +29,7 @@ import { DbConnectionModal } from './components/DbConnectionModal';
 import { exportScheduleToExcel } from './utils/excelExport';
 import {
   checkDbConnection,
-  fetchRemoteOverrides,
+  fetchRemoteOverrideRows,
   saveRemoteOverride,
   deleteRemoteOverrides,
   deleteAllRemoteOverrides,
@@ -42,6 +42,8 @@ import {
   mergeWorkRecords,
   resolvePairedOverrideRestore,
   deleteRemoteWorkRecords,
+  upsertWorkRecordsRemote,
+  synthesizeWorkRecordsFromRemoteOverrides,
 } from './services/workRecordsService';
 import {
   SlotMemberData,
@@ -194,10 +196,22 @@ export default function App() {
     checkDbConnection().then((res) => {
       setIsDbConnected(res.isConnected);
       if (res.isConnected) {
-        // 1. Overrides
-        fetchRemoteOverrides().then((remoteOverrides) => {
-          if (Object.keys(remoteOverrides).length > 0) {
-            setOverrides((prev) => ({ ...prev, ...remoteOverrides }));
+        // 1. Overrides (+ hydrate structured leave/relief WorkRecords from shift_overrides notes)
+        fetchRemoteOverrideRows().then((remoteRows) => {
+          if (remoteRows.length > 0) {
+            const overrideMap: Record<string, ShiftCode> = {};
+            for (const row of remoteRows) {
+              overrideMap[row.cell_key] = row.new_code;
+            }
+            setOverrides((prev) => ({ ...prev, ...overrideMap }));
+
+            setWorkRecords((prev) => {
+              const hydrated = synthesizeWorkRecordsFromRemoteOverrides(remoteRows, prev);
+              if (hydrated.length === 0) return prev;
+              const merged = mergeWorkRecords(prev, hydrated);
+              saveLocalWorkRecords(merged);
+              return merged;
+            });
           }
         });
         // 2. Slot Members SSOT
@@ -359,6 +373,7 @@ export default function App() {
       saveLocalWorkRecords(merged);
       return merged;
     });
+    upsertWorkRecordsRemote(newRecords);
   };
 
   /**
@@ -424,6 +439,7 @@ export default function App() {
       saveLocalWorkRecords(merged);
       return merged;
     });
+    upsertWorkRecordsRemote([leaveRecord]);
   };
 
   /**
@@ -541,6 +557,18 @@ export default function App() {
 
       const merged = mergeWorkRecords(updatedBase, [reliefRecord]);
       saveLocalWorkRecords(merged);
+      const recordsToSync: WorkRecord[] = existingLeave
+        ? [
+            {
+              ...existingLeave,
+              matched_counterpart: relShift?.memberName || `Slot ${reliefSlot}`,
+              same_unit_match: sameUnit,
+              pair_id: pairId,
+            },
+            reliefRecord,
+          ]
+        : [reliefRecord];
+      upsertWorkRecordsRemote(recordsToSync);
       return merged;
     });
   };
