@@ -17,7 +17,8 @@
     "release:patch": "node scripts/version-manager.mjs bump patch",
     "release:minor": "node scripts/version-manager.mjs bump minor",
     "release:major": "node scripts/version-manager.mjs bump major",
-    "release:push": "node scripts/version-manager.mjs release-push"
+    "release:push": "node scripts/version-manager.mjs release-push",
+    "telegram:setup": "node scripts/setup-telegram-bot.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
