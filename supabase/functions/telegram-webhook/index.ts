@@ -113,6 +113,25 @@ serve(async (req) => {
     const chatId = message.chat.id;
     const fromUser = message.from;
 
+    if (text.startsWith('/start') || text === '/도움말' || text === '/help') {
+      await sendTelegramMessage(
+        chatId,
+        `👋 <b>고리 3,4호기 HP 교대근무 봇 (RadShift_K34)</b>에 오신 것을 환영합니다!\n\n` +
+          `🆔 <b>현재 채팅 ID</b>: <code>${chatId}</code>\n` +
+          `👤 <b>내 텔레그램 ID</b>: <code>${fromUser.id}</code>\n\n` +
+          `📌 <b>사용 가능한 명령어</b>\n` +
+          `• <code>/인증 홍길동</code> — 본인 텔레그램 ID 확인 및 인증 요청\n` +
+          `• <code>/오늘</code> — 오늘의 고리 3,4호기 교대근무 현황 조회\n` +
+          `• <code>/대근요청 2027-01-15 사유</code> — 대근자 모집 공고 발송`,
+        {
+          inline_keyboard: [
+            [{ text: '🌐 RadShift_K34 웹앱 열기', url: 'https://radshiftk34.github.io/RadShift-K34/' }],
+          ],
+        }
+      );
+      return new Response('OK');
+    }
+
     if (text.startsWith('/인증')) {
       const parts = text.split(' ');
       const name = parts[1];
