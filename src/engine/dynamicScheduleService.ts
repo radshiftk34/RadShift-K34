@@ -480,102 +480,44 @@ export function buildDynamicMasterMonths(
     const rows: DynamicMasterRow[] = [];
 
     for (const cfg of rosterConfigs) {
-      if (cfg.splitWith) {
-        // Split into 2 rows: Before switchDate and After switchDate (e.g. 2027-03-08 Slot 1)
-        const switchDate = cfg.splitWith.switchDate;
+      const isDateInRange = (dateStr: string): boolean => {
+        if (!cfg.dateRange) return true;
+        if (cfg.dateRange.startDate && dateStr < cfg.dateRange.startDate) return false;
+        if (cfg.dateRange.endDate && dateStr > cfg.dateRange.endDate) return false;
+        return true;
+      };
 
-        // Resolve names dynamically from slotMembers SSOT
-        const firstDayStr = `${year}-${monthStr}-01`;
-        const memberBefore = getActiveMemberForSlot(slotMembers, cfg.baseSlotNo, firstDayStr);
-        const memberAfter = getActiveMemberForSlot(slotMembers, cfg.baseSlotNo, switchDate);
-
-        const personA = memberBefore?.name || '정영철';
-        const personB = memberAfter?.name || '이재겸';
-
-        // Row 1: Person A (active before switchDate)
-        const shiftsA = monthDays.map((d) => {
-          if (d.dateStr >= switchDate) {
-            return { dateStr: d.dateStr, code: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
-          }
-          const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
-          const cellKey = s ? `${d.dateStr}_${s.slotNo}` : '';
-          const origCode = s?.shiftCode || 'X';
-          const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : origCode;
-          const isOverridden = Boolean(cellKey && overrides[cellKey]);
-          return { dateStr: d.dateStr, code: activeCode, originalCode: origCode, isOverridden, slotNo: cfg.displaySlotNo };
-        });
-
-        let dCountA = 0, aCountA = 0, nCountA = 0;
-        for (const s of shiftsA) {
-          if (['D', '3D', '4D', '3D*', '4D*', '일근'].includes(s.code as string)) dCountA++;
-          else if (s.code === 'A') aCountA++;
-          else if (['N', '3N'].includes(s.code as string)) nCountA++;
+      // Resolve actual active member name for every in-range day directly from slotMembers SSOT
+      const dayMemberName = new Map<string, string>();
+      const orderedNames: string[] = [];
+      for (const d of monthDays) {
+        if (!isDateInRange(d.dateStr)) continue;
+        const activeMember = getActiveMemberForSlot(slotMembers, cfg.baseSlotNo, d.dateStr);
+        const name = activeMember?.name || `HP-0${cfg.baseSlotNo}`;
+        dayMemberName.set(d.dateStr, name);
+        if (!orderedNames.includes(name)) {
+          orderedNames.push(name);
         }
+      }
 
-        rows.push({
-          unit: cfg.unit,
-          unitLabel: cfg.unit === '3' ? '3호기' : '4호기',
-          name: personA,
-          slotNo: cfg.displaySlotNo,
-          originalSlotNo: cfg.baseSlotNo,
-          shifts: shiftsA,
-          dCount: dCountA,
-          aCount: aCountA,
-          nCount: nCountA,
-          totalWork: dCountA + aCountA + nCountA,
-        });
-
-        // Row 2: Person B (active from switchDate onwards)
-        const shiftsB = monthDays.map((d) => {
-          if (d.dateStr < switchDate) {
-            return { dateStr: d.dateStr, code: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
-          }
-          const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
-          const cellKey = s ? `${d.dateStr}_${s.slotNo}` : '';
-          const origCode = s?.shiftCode || 'X';
-          const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : origCode;
-          const isOverridden = Boolean(cellKey && overrides[cellKey]);
-          return { dateStr: d.dateStr, code: activeCode, originalCode: origCode, isOverridden, slotNo: cfg.displaySlotNo };
-        });
-
-        let dCountB = 0, aCountB = 0, nCountB = 0;
-        for (const s of shiftsB) {
-          if (['D', '3D', '4D', '3D*', '4D*', '일근'].includes(s.code as string)) dCountB++;
-          else if (s.code === 'A') aCountB++;
-          else if (['N', '3N'].includes(s.code as string)) nCountB++;
-        }
-
-        rows.push({
-          unit: cfg.unit,
-          unitLabel: cfg.unit === '3' ? '3호기' : '4호기',
-          name: personB,
-          slotNo: cfg.displaySlotNo,
-          originalSlotNo: cfg.baseSlotNo,
-          shifts: shiftsB,
-          dCount: dCountB,
-          aCount: aCountB,
-          nCount: nCountB,
-          totalWork: dCountB + aCountB + nCountB,
-        });
-      } else {
-        // Normal row or dateRange row (e.g. 4월 임원택, 10월 박경욱)
-        // Resolve member name dynamically from slotMembers SSOT based on active target date
+      // Fallback if monthDays had no in-range days
+      if (orderedNames.length === 0) {
         const targetDateForName =
           cfg.dateRange?.startDate ||
           cfg.dateRange?.endDate ||
           `${year}-${monthStr}-15`;
         const activeMember = getActiveMemberForSlot(slotMembers, cfg.baseSlotNo, targetDateForName);
-        const memberName = activeMember?.name || `HP-0${cfg.baseSlotNo}`;
+        orderedNames.push(activeMember?.name || `HP-0${cfg.baseSlotNo}`);
+      }
 
+      // Emit one row per distinct active member in this month/range (automatically splits mid-month handovers like 2/27 이은경→이재겸)
+      for (const personName of orderedNames) {
         const shifts = monthDays.map((d) => {
-          // Check dateRange
-          if (cfg.dateRange) {
-            if (cfg.dateRange.startDate && d.dateStr < cfg.dateRange.startDate) {
-              return { dateStr: d.dateStr, code: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
-            }
-            if (cfg.dateRange.endDate && d.dateStr > cfg.dateRange.endDate) {
-              return { dateStr: d.dateStr, code: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
-            }
+          if (!isDateInRange(d.dateStr)) {
+            return { dateStr: d.dateStr, code: '-', originalCode: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
+          }
+          if (orderedNames.length > 1 && dayMemberName.get(d.dateStr) !== personName) {
+            return { dateStr: d.dateStr, code: '-', originalCode: '-', isOverridden: false, slotNo: cfg.displaySlotNo };
           }
 
           const s = d.shifts.find((shift) => shift.slotNo === cfg.baseSlotNo);
@@ -583,10 +525,18 @@ export function buildDynamicMasterMonths(
           const origCode = s?.shiftCode || 'X';
           const activeCode = cellKey && overrides[cellKey] ? overrides[cellKey] : origCode;
           const isOverridden = Boolean(cellKey && overrides[cellKey]);
-          return { dateStr: d.dateStr, code: activeCode, originalCode: origCode, isOverridden, slotNo: cfg.displaySlotNo };
+          return {
+            dateStr: d.dateStr,
+            code: activeCode,
+            originalCode: origCode,
+            isOverridden,
+            slotNo: cfg.displaySlotNo,
+          };
         });
 
-        let dCount = 0, aCount = 0, nCount = 0;
+        let dCount = 0;
+        let aCount = 0;
+        let nCount = 0;
         for (const s of shifts) {
           if (['D', '3D', '4D', '3D*', '4D*', '일근'].includes(s.code as string)) dCount++;
           else if (s.code === 'A') aCount++;
@@ -596,7 +546,7 @@ export function buildDynamicMasterMonths(
         rows.push({
           unit: cfg.unit,
           unitLabel: cfg.unit === '3' ? '3호기' : '4호기',
-          name: memberName,
+          name: personName,
           slotNo: cfg.displaySlotNo,
           originalSlotNo: cfg.baseSlotNo,
           shifts,
