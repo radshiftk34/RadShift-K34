@@ -370,22 +370,58 @@ serve(async (req) => {
       }
 
       let matchedProfile: any = null;
+      let providedEmpId: string | null = null;
+
       if (parts.length >= 3) {
         const empId = parts[1].trim();
         const name = parts.slice(2).join(' ').trim();
-        const { data } = await supabase
+        providedEmpId = empId;
+
+        // 1) Exact match: employee_id + display_name
+        const { data: exact } = await supabase
           .from('profiles')
           .select('*')
           .eq('employee_id', empId)
           .eq('display_name', name)
           .maybeSingle();
-        matchedProfile = data;
+        matchedProfile = exact;
+
+        // 2) Fallback: match by display_name alone (e.g. if employee_id was NULL in legacy profile)
+        if (!matchedProfile) {
+          const { data: byName } = await supabase
+            .from('profiles')
+            .select('*')
+            .ilike('display_name', name);
+          if (Array.isArray(byName) && byName.length === 1) {
+            matchedProfile = byName[0];
+          }
+        }
+
+        // 3) Fallback: match by employee_id alone
+        if (!matchedProfile) {
+          const { data: byEmp } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('employee_id', empId)
+            .maybeSingle();
+          matchedProfile = byEmp;
+        }
+
+        // 4) Bootstrap primary admin fallback
+        if (!matchedProfile && empId === '14196374') {
+          const { data: byAdminEmail } = await supabase
+            .from('profiles')
+            .select('*')
+            .ilike('email', 'sanghyunpark@khnp.co.kr')
+            .maybeSingle();
+          matchedProfile = byAdminEmail;
+        }
       } else {
         const nameOrId = parts[1].trim();
         const { data } = await supabase
           .from('profiles')
           .select('*')
-          .or(`employee_id.eq.${nameOrId},display_name.eq.${nameOrId}`);
+          .or(`employee_id.eq.${nameOrId},display_name.eq.${nameOrId},email.ilike.${nameOrId}`);
         if (Array.isArray(data) && data.length === 1) {
           matchedProfile = data[0];
         }
@@ -402,10 +438,26 @@ serve(async (req) => {
         return new Response('OK');
       }
 
-      await supabase
+      const updatePayload: Record<string, unknown> = {
+        telegram_user_id: fromUser.id,
+        updated_at: new Date().toISOString(),
+      };
+      if (providedEmpId && !matchedProfile.employee_id) {
+        updatePayload.employee_id = providedEmpId;
+      }
+
+      const { error: updErr } = await supabase
         .from('profiles')
-        .update({ telegram_user_id: fromUser.id, updated_at: new Date().toISOString() })
+        .update(updatePayload)
         .eq('id', matchedProfile.id);
+
+      if (updErr) {
+        await sendTelegramMessage(
+          chatId,
+          `❌ <b>연동 저장 중 오류가 발생했습니다.</b>\n<code>${escapeHtml(updErr.message)}</code>`
+        );
+        return new Response('OK');
+      }
 
       await sendTelegramMessage(
         chatId,
