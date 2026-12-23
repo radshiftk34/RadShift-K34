@@ -170,14 +170,22 @@ serve(async (req) => {
       if (data.startsWith('MY:') && chatId && messageId) {
         const daysCount = Number(data.slice(3)) === 14 ? 14 : 7;
         const profile = await findLinkedProfile(fromUser.id);
-        if (!profile || !profile.slot_no) {
+        if (!profile) {
           await answerCallbackQuery(cb.id, '먼저 /인증 사번 이름 으로 계정을 연동해 주세요.', true);
           return new Response('OK');
         }
         const ctx = await loadLiveRosterContext(supabase);
         const today = getKstDateStr(0);
+        const resolvedSlotNo =
+          profile.slot_no ||
+          ctx.slots.find((s) => s.member_name.trim() === String(profile.display_name || '').trim())?.slot_no ||
+          null;
+        if (!resolvedSlotNo) {
+          await answerCallbackQuery(cb.id, '교대 슬롯(1~9)에 배정된 HP 근무자가 아닙니다.', true);
+          return new Response('OK');
+        }
         const msg = formatPersonalScheduleMessage(
-          profile.slot_no,
+          resolvedSlotNo,
           profile.display_name,
           today,
           daysCount,
@@ -330,7 +338,12 @@ serve(async (req) => {
         );
         return new Response('OK');
       }
-      if (!profile.slot_no) {
+      const ctx = await loadLiveRosterContext(supabase);
+      const resolvedSlotNo =
+        profile.slot_no ||
+        ctx.slots.find((s) => s.member_name.trim() === String(profile.display_name || '').trim())?.slot_no ||
+        null;
+      if (!resolvedSlotNo) {
         await sendTelegramMessage(
           chatId,
           `ℹ️ <b>${escapeHtml(profile.display_name)}</b> 계정은 교대 슬롯(1~9)이 미배정 상태입니다.\n전체 근무표는 <b>📅 오늘 근무</b> 또는 웹앱에서 확인해 주세요.`,
@@ -338,9 +351,8 @@ serve(async (req) => {
         );
         return new Response('OK');
       }
-      const ctx = await loadLiveRosterContext(supabase);
       const today = getKstDateStr(0);
-      const msg = formatPersonalScheduleMessage(profile.slot_no, profile.display_name, today, 7, ctx);
+      const msg = formatPersonalScheduleMessage(resolvedSlotNo, profile.display_name, today, 7, ctx);
       await sendTelegramMessage(chatId, msg, {
         inline_keyboard: [
           [
