@@ -33,6 +33,8 @@ import {
 import { buildDynamicMasterMonths, buildOperationalRemark } from '../engine/dynamicScheduleService';
 import { WorkRecord } from '../engine/reliefEngine';
 import { maskSensitiveLeaveSubType } from '../utils/privacy';
+import { CalendarSyncModal } from './CalendarSyncModal';
+import { buildGoogleCalendarSingleEventUrl } from '../utils/icsExport';
 import {
   loadPersistedViewState,
   savePersistedViewState,
@@ -100,6 +102,7 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
     persisted.matrixDensity === 'compact' ? 'compact' : 'comfortable'
   );
   const [showLegendMobile, setShowLegendMobile] = useState<boolean>(false);
+  const [isCalendarSyncOpen, setIsCalendarSyncOpen] = useState<boolean>(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string>(
     () => persisted.matrixSelectedMemberId || ''
   );
@@ -627,6 +630,18 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                   한눈에 보기
                 </button>
               </div>
+            )}
+
+            {activeCalendarMember && (
+              <button
+                type="button"
+                onClick={() => setIsCalendarSyncOpen(true)}
+                className="inline-flex items-center space-x-1.5 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold rounded-xl shadow-sm transition-all whitespace-nowrap"
+                title="내 근무표를 구글 캘린더 / 네이버 캘린더에 등록"
+              >
+                <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                <span>구글·네이버 캘린더</span>
+              </button>
             )}
 
             {onOpenAnnualView && (
@@ -1727,7 +1742,23 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
               })()}
             </div>
 
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2 border-t border-slate-200">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-between sm:items-center gap-2 pt-2 border-t border-slate-200">
+              <a
+                href={buildGoogleCalendarSingleEventUrl(
+                  inspectedCell.dateStr,
+                  inspectedCell.originalCode || inspectedCell.code,
+                  getAnonymizedName(inspectedCell.memberName, anonymize),
+                  inspectedCell.unitLabel,
+                  inspectedCell.leave?.sub_type
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[42px] sm:min-h-[38px] px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold inline-flex items-center justify-center space-x-1.5"
+              >
+                <CalendarDays className="w-3.5 h-3.5" />
+                <span>구글 캘린더에 이 일정 추가</span>
+              </a>
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setInspectedCell(null)}
@@ -1756,9 +1787,25 @@ export const MonthlyMatrix: React.FC<MonthlyMatrixProps> = ({
                   <span>근무 코드 수정 (L3)</span>
                 </button>
               )}
+              </div>
             </div>
           </div>
         </div>
+      )}
+
+      {/* Google & Naver Calendar Export Modal */}
+      {activeCalendarMember && (
+        <CalendarSyncModal
+          isOpen={isCalendarSyncOpen}
+          onClose={() => setIsCalendarSyncOpen(false)}
+          schedule={schedule}
+          slotNo={activeCalendarMember.originalSlotNo ?? activeCalendarMember.slotNo ?? 1}
+          memberName={getAnonymizedName(activeCalendarMember.name, anonymize)}
+          year={year}
+          month={selectedMonth}
+          overrides={overrides}
+          workRecords={workRecords}
+        />
       )}
 
       {/* 4. Admin 2-Layer Editing Palette Modal (Bottom Sheet on Mobile) */}

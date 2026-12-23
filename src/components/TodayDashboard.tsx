@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { DaySchedule, ShiftCell, ShiftCode } from '../engine/types';
-import { exportPersonalICalendar } from '../utils/icsExport';
+import { CalendarSyncModal } from './CalendarSyncModal';
 import { getExcelBadgeStyle } from '../data/master2027Data';
 import { WorkRecord } from '../engine/reliefEngine';
 import { UserRole } from '../services/supabaseClient';
@@ -118,6 +118,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
     return 1;
   });
   const hasManualSlotPickRef = useRef(false);
+  const [isCalendarSyncOpen, setIsCalendarSyncOpen] = useState(false);
   // Mobile segmented switcher (Today vs Tomorrow) to prevent long vertical scroll on Galaxy S25
   const [mobileDayTab, setMobileDayTab] = useState<'today' | 'tomorrow'>(() =>
     persisted.dashboardMobileDayTab === 'tomorrow' ? 'tomorrow' : 'today'
@@ -762,21 +763,27 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                if (currentMember) {
-                  exportPersonalICalendar(schedule, selectedSlot, getName(currentMember));
-                }
-              }}
-              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center space-x-1.5 px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-extrabold transition-colors shrink-0 shadow-sm"
+              onClick={() => setIsCalendarSyncOpen(true)}
+              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center space-x-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold transition-colors shrink-0 shadow-sm"
             >
               <Download className="w-4 h-4" />
-              <span>.ics</span>
-              <span className="hidden sm:inline">다운로드</span>
+              <span>구글·네이버 캘린더</span>
             </button>
           </div>
         </div>
 
         {/* 14-Day Grid — 2 crisp 7-day rows on Galaxy S25 (360px+), 14-col single row on xl */}
+        <CalendarSyncModal
+          isOpen={isCalendarSyncOpen}
+          onClose={() => setIsCalendarSyncOpen(false)}
+          schedule={schedule}
+          slotNo={selectedSlot}
+          memberName={currentMember ? getName(currentMember) : `Slot ${selectedSlot}`}
+          year={Number(selectedDateStr.slice(0, 4)) || year}
+          month={Number(selectedDateStr.slice(5, 7)) || 1}
+          overrides={overrides}
+          workRecords={workRecords}
+        />
         <div className="grid grid-cols-7 xl:grid-cols-[repeat(14,minmax(0,1fr))] gap-1 sm:gap-2">
           {next14Days.map((d, idx) => {
             const shift = d.shifts.find((s) => s.slotNo === selectedSlot);
