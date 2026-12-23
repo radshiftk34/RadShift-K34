@@ -49,11 +49,7 @@ describe('buildStyledScheduleWorkbook', () => {
       { workRecords }
     );
 
-    expect(wb.worksheets.map((w) => w.name)).toEqual([
-      '2027년_교대근무표',
-      '2026vs2027_근무일수_비교',
-      '2027년_통상Day_순환일정',
-    ]);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['2027년_교대근무표']);
 
     const ws1 = wb.getWorksheet('2027년_교대근무표')!;
     // Row 1 title banner has dark navy fill

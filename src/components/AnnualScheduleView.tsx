@@ -703,7 +703,8 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
       </div>
       )}
 
-      {/* 3. Bottom Comparison & Settlement Tables (Matching Excel Sheets 2, 3, 4) */}
+      {/* 3. Bottom Comparison & Settlement Tables (L3 Admin Only) */}
+      {currentRole === 'L3_ADMIN' && (
       <div className="space-y-6 pt-4">
         {/* Section 1: Annual Statistics & Comparison */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
@@ -1166,6 +1167,7 @@ export const AnnualScheduleView: React.FC<AnnualScheduleViewProps> = ({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

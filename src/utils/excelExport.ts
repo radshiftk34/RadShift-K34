@@ -1,7 +1,6 @@
 import ExcelJS from 'exceljs';
 import { DaySchedule, ShiftCode } from '../engine/types';
-import { master2027Data, getAnonymizedName } from '../data/master2027Data';
-import { master2026Data } from '../data/master2026Data';
+import { getAnonymizedName } from '../data/master2027Data';
 import { buildDynamicMasterMonths } from '../engine/dynamicScheduleService';
 import { SlotMemberData, DEFAULT_SLOT_MEMBERS } from '../data/slotMembersData';
 import { WorkRecord } from '../engine/reliefEngine';
@@ -82,111 +81,6 @@ function getReliefChipText(relief: WorkRecord, ownUnit: '3' | '4'): string {
   const isCrossUnit = relief.same_unit_match === false || targetUnitNo !== ownUnitNo;
   const shift = relief.relief_shift || '대';
   return isCrossUnit ? `${targetUnitNo}${shift}대` : `${shift}대`;
-}
-
-function styleInfoSheet(ws: ExcelJS.Worksheet, rows: any[][], sheetTitleColor = 'FF0F172A') {
-  if (!rows || rows.length === 0) return;
-
-  const maxCols = Math.max(...rows.map((r) => (Array.isArray(r) ? r.length : 1)), 1);
-
-  rows.forEach((row, rIdx) => {
-    const excelRow = ws.addRow(row);
-    const firstVal = String(row[0] ?? '').trim();
-    const isTitleRow = rIdx === 0;
-    const isSubTitleRow = rIdx === 1 && row.filter((v) => v !== '' && v != null).length <= 1;
-    const isHeaderRow =
-      rIdx >= 2 &&
-      rIdx <= 5 &&
-      (firstVal.includes('HP') ||
-        firstVal.includes('구분') ||
-        firstVal.includes('회전') ||
-        firstVal.includes('순번') ||
-        firstVal.includes('호기'));
-    const isTotalRow = firstVal.includes('합계') || firstVal.includes('평균');
-
-    if (isTitleRow) {
-      ws.mergeCells(rIdx + 1, 1, rIdx + 1, maxCols);
-      excelRow.height = 26;
-      const cell = excelRow.getCell(1);
-      cell.font = { name: FONT_NAME, size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: sheetTitleColor } };
-      cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-      return;
-    }
-
-    if (isSubTitleRow && firstVal) {
-      ws.mergeCells(rIdx + 1, 1, rIdx + 1, maxCols);
-      excelRow.height = 20;
-      const cell = excelRow.getCell(1);
-      cell.font = { name: FONT_NAME, size: 10, italic: true, color: { argb: 'FF475569' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-      cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-      return;
-    }
-
-    excelRow.height = isHeaderRow ? 24 : 20;
-
-    for (let c = 1; c <= maxCols; c++) {
-      const cell = excelRow.getCell(c);
-      cell.font = {
-        name: FONT_NAME,
-        size: isHeaderRow ? 10 : 9.5,
-        bold: isHeaderRow || isTotalRow || c === 1,
-        color: { argb: isHeaderRow ? 'FF0F172A' : 'FF1E293B' },
-      };
-      cell.alignment = {
-        vertical: 'middle',
-        horizontal: c === 1 ? 'left' : 'center',
-        wrapText: true,
-      };
-      if (isHeaderRow) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFCCFBF1' } };
-        cell.border = {
-          top: THIN_BORDER,
-          left: THIN_BORDER,
-          right: THIN_BORDER,
-          bottom: HEADER_BOTTOM_BORDER,
-        };
-      } else if (isTotalRow) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-        cell.border = {
-          top: MEDIUM_DIVIDER,
-          left: THIN_BORDER,
-          right: THIN_BORDER,
-          bottom: HEADER_BOTTOM_BORDER,
-        };
-      } else if (row.some((v) => v !== '' && v != null)) {
-        if (rIdx % 2 === 1) {
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-        }
-        cell.border = {
-          top: THIN_BORDER,
-          left: THIN_BORDER,
-          right: THIN_BORDER,
-          bottom: THIN_BORDER,
-        };
-      }
-    }
-  });
-
-  // Auto-size columns reasonably
-  for (let c = 1; c <= maxCols; c++) {
-    let maxLen = 10;
-    rows.forEach((r, idx) => {
-      if (idx <= 1) return;
-      const val = String(r[c - 1] ?? '');
-      maxLen = Math.max(maxLen, Math.min(36, val.length * 1.45 + 3));
-    });
-    ws.getColumn(c).width = Math.round(maxLen);
-  }
-
-  ws.views = [{ state: 'frozen', ySplit: 1 }];
-  ws.pageSetup = {
-    orientation: 'landscape',
-    fitToPage: true,
-    fitToWidth: 1,
-    fitToHeight: 0,
-  };
 }
 
 export interface ExportExcelOptions {
@@ -633,20 +527,6 @@ export async function buildStyledScheduleWorkbook(
     }
 
     ws1.addRow([]); // Blank separator between months
-  }
-
-  // =========================================================================
-  // Sheet 2 & 3: Styled Comparison & Timeline Sheets
-  // =========================================================================
-  if (year === 2027) {
-    const ws2 = wb.addWorksheet('2026vs2027_근무일수_비교');
-    styleInfoSheet(ws2, master2027Data.comparisonTable, 'FF1E3A8A');
-
-    const ws3 = wb.addWorksheet('2027년_통상Day_순환일정');
-    styleInfoSheet(ws3, master2027Data.timelineTable, 'FF0F766E');
-  } else {
-    const ws2 = wb.addWorksheet('2026년_개인별_근무통계');
-    styleInfoSheet(ws2, master2026Data.comparisonTable, 'FF0F766E');
   }
 
   return wb;
